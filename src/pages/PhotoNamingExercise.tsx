@@ -210,7 +210,7 @@ function PhotoNamingExerciseInner() {
   );
   const sessionId = activeSessionId;
 
-  const { data: customPhotos = [], isLoading } = useCustomPhotoTrials(user?.id);
+  const { data: customPhotos = [], isLoading } = useCustomPhotoTrials(user?.id, activeProfile?.id);
   const [customPhotoGateTimedOut, setCustomPhotoGateTimedOut] = useState(false);
   const customPhotosLoading = isLoading && !customPhotoGateTimedOut;
   const usableCustomPhotos = useMemo(
@@ -260,7 +260,7 @@ function PhotoNamingExerciseInner() {
   }, [sessionId, adaptation.difficultyTier]);
 
   useEffect(() => {
-    if (customPhotosLoading) return;
+    if (!sessionId || customPhotosLoading || !progression.loaded || adaptation.loading) return;
     if (trialsFrozenRef.current) {
       console.log('[PhotoNaming] trial list already frozen for this round; ignoring late data update');
       return;
@@ -467,7 +467,7 @@ function PhotoNamingExerciseInner() {
     setTrials(selectedTrials);
     trialsFrozenRef.current = true;
     setGameKey(prev => prev + 1);
-  }, [photoSource, usableCustomPhotos, customPhotosLoading, targetedWords.join(','), lessonFocusPhonemes?.join(','), initialDifficulty, kidsMode]);
+  }, [sessionId, progression.loaded, adaptation.loading, photoSource, usableCustomPhotos, customPhotosLoading, targetedWords.join(','), lessonFocusPhonemes?.join(','), initialDifficulty, kidsMode]);
 
   const handleTrialComplete = async (result: PhotoNamingTrialResult, trial: PhotoTrial) => {
     // Track recent accuracies for Live Analysis dots
@@ -1064,8 +1064,9 @@ function PhotoNamingExerciseInner() {
 }
 
 export default function PhotoNamingExercise() {
+  const { activeProfile } = useProfile();
   return (
-    <LiveAnalysisProvider>
+    <LiveAnalysisProvider key={activeProfile?.id}>
       <PhotoNamingExerciseInner />
     </LiveAnalysisProvider>
   );

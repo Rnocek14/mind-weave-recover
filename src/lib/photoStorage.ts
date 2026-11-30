@@ -84,12 +84,13 @@ export const getSignedPhotoUrl = async (storagePath: string, expiresIn = 3600): 
   return data.signedUrl;
 };
 
-export const getUserPhotos = async (userId: string): Promise<PhotoRow[]> => {
-  const { data, error } = await supabase
+export const getUserPhotos = async (userId: string, profileId?: string): Promise<PhotoRow[]> => {
+  let query = supabase
     .from('photos')
     .select('*')
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false });
+    .eq('user_id', userId);
+  if (profileId) query = query.eq('profile_id', profileId);
+  const { data, error } = await query.order('created_at', { ascending: false });
   if (error) throw error;
   return (data ?? []) as PhotoRow[];
 };

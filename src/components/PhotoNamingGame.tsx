@@ -1710,6 +1710,8 @@ export const PhotoNamingGame = ({
       shownAt: Date.now(),
       trigger: 'user_request'
     });
+    void logCueDelivered(cueType, newCueLevel, 'user_request', hookConsecutiveErrors,
+      activeSessionId, CANONICAL_SLUGS.PHOTO_NAMING, state.trialNumber);
     
     // Show reasoning in toast for transparency
     toast({
