@@ -20,6 +20,8 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { ClinicianProtectedRoute } from '@/components/ClinicianProtectedRoute';
 import { AdminProtectedRoute } from '@/components/AdminProtectedRoute';
+import { ViewModeSelector } from '@/components/ViewModeSelector';
+import { UiModeProvider } from '@/contexts/UiModeContext';
 
 // ---- Hook mocks ----
 vi.mock('@/hooks/useAuth', () => ({
@@ -92,6 +94,27 @@ const setPerms = (
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+describe('Workspace selector on direct links', () => {
+  it.each([
+    ['/admin/cohorts', 'Admin'],
+    ['/clinician/dashboard', 'Clinician'],
+  ])('opens the permitted workspace for %s', (path, label) => {
+    setAuth({ id: 'staff' });
+    setPerms({ isAdmin: true, isClinician: true });
+    localStorage.setItem('therapyPlatform_uiMode', 'patient');
+    render(<MemoryRouter initialEntries={[path]}><UiModeProvider><ViewModeSelector /></UiModeProvider></MemoryRouter>);
+    expect(screen.getByRole('combobox', { name: 'Workspace' })).toHaveTextContent(label);
+  });
+
+  it('waits for permissions before showing a role', () => {
+    setAuth({ id: 'staff' });
+    setPerms({ isLoading: true });
+    render(<MemoryRouter initialEntries={['/admin']}><UiModeProvider><ViewModeSelector /></UiModeProvider></MemoryRouter>);
+    expect(screen.getByRole('combobox', { name: 'Workspace' })).toBeDisabled();
+    expect(screen.getByRole('combobox')).toHaveTextContent('Workspace');
+  });
 });
 
 describe('ClinicianProtectedRoute', () => {

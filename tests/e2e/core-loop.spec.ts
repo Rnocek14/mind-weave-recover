@@ -1,5 +1,23 @@
 /** Real browser answers and real persistence, only in the isolated staging suite. */
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Database } from '../../src/integrations/supabase/types';
 import { test, expect } from './fixtures/anonSession';
+
+async function readPatient(client: SupabaseClient<Database>, userId: string) {
+  const { data, error } = await client.from('profiles').select('id')
+    .eq('user_id', userId).eq('profile_kind', 'patient').single();
+  if (error || !data) throw new Error('Cannot verify the fresh patient profile');
+  return data;
+}
+
+async function readFirstCues(client: SupabaseClient<Database>, userId: string, trigger: 'stall' | 'user_request') {
+  const { data, error } = await client.from('adaptation_events')
+    .select('profile_id, session_id, trial_index, evidence, sessions!inner(user_id, profile_id)')
+    .eq('user_id', userId).eq('exercise_slug', 'photo_naming')
+    .eq('trial_index', 1).eq('adaptation_type', 'cue_delivered').eq('trigger_condition', trigger);
+  if (error) throw new Error(`Cannot read recorded cues: ${error.message}`);
+  return data ?? [];
+}
 
 test.describe('Core loop — Photo Naming trials persist', () => {
   test('answer three trials and verify their session ownership and persistence', async ({ anonPage: page, isolatedSession }) => {
@@ -9,7 +27,7 @@ test.describe('Core loop — Photo Naming trials persist', () => {
     const readEvents = async () => {
       const { data, error } = await client
         .from('exercise_events')
-        .select('id, session_id, exercise_slug, trial_index, attempt_id, reaction_time_ms, sessions!inner(user_id)')
+        .select('id, profile_id, session_id, exercise_slug, trial_index, attempt_id, reaction_time_ms, task_parameters, sessions!inner(user_id, profile_id)')
         .eq('sessions.user_id', session.user.id)
         .eq('exercise_slug', 'photo_naming')
         .order('trial_index');
@@ -27,13 +45,42 @@ test.describe('Core loop — Photo Naming trials persist', () => {
       return data ?? [];
     };
     // Every test receives a new anonymous user, so old data cannot make it pass.
+    const patient = await readPatient(client, session.user.id);
+    const practiceRequests = new Map<string, number>();
+    page.on('response', response => {
+      const url = new URL(response.url());
+      if (!url.pathname.startsWith('/rest/v1/')) return;
+      const table = url.pathname.slice('/rest/v1/'.length);
+      const method = response.request().method();
+      if (method === 'GET' && (table === 'photos' || table === 'user_adaptation_profiles') &&
+        url.searchParams.get('profile_id') === `eq.${patient.id}`) practiceRequests.set(table, response.status());
+      if (method === 'POST' && table === 'app_events') practiceRequests.set(table, response.status());
+    });
     expect(await readEvents()).toHaveLength(0);
     expect(await readUtterances()).toHaveLength(0);
-    await page.goto('/exercise/photo-naming');
-    await expect(page).toHaveURL(/\/exercise\/photo-naming/);
-
     const startButton = page.getByRole('button', { name: /^(start|begin|let'?s go)/i }).first();
     const hearChoice = page.locator('button[aria-label^="Hear "]').first();
+    // Hold the real insert while the page loads, then forward it unchanged.
+    // A fast answer must never be accepted before there is a session to own it.
+    let releaseSession!: () => void;
+    const sessionHeld = new Promise<void>((resolve) => { releaseSession = resolve; });
+    await page.route('**/rest/v1/sessions*', async (route) => {
+      if (route.request().method() === 'POST') await sessionHeld;
+      await route.fallback();
+    });
+    try {
+      await Promise.all([
+        page.waitForRequest((request) => request.method() === 'POST' &&
+          new URL(request.url()).pathname === '/rest/v1/sessions'),
+        page.goto('/exercise/photo-naming'),
+      ]);
+      await expect(page).toHaveURL(/\/exercise\/photo-naming/);
+      await expect(page.getByText('Starting your practice...', { exact: true })).toBeVisible();
+      await expect(startButton).toHaveCount(0);
+      await expect(hearChoice).toHaveCount(0);
+    } finally {
+      releaseSession();
+    }
     await expect(startButton.or(hearChoice).first()).toBeVisible({ timeout: 20_000 });
     if (await startButton.isVisible()) await startButton.click();
 
@@ -44,6 +91,11 @@ test.describe('Core loop — Photo Naming trials persist', () => {
     for (let index = 1; index <= expectedTrials; index++) {
       await expect(trialCounter).toHaveText(new RegExp(`^Trial\\s*${index}\\s*/\\s*\\d+$`), { timeout: 20_000 });
       await expect(hearChoice).toBeVisible();
+      if (index === 1) {
+        await expect.poll(() => readFirstCues(client, session.user.id, 'stall'), {
+          timeout: 25_000, message: 'Waiting on the first trial must produce one automatic cue',
+        }).toHaveLength(1);
+      }
       const spokenLabel = await hearChoice.getAttribute('aria-label');
       expect(spokenLabel).toMatch(/^Hear .+/);
       const answer = page.getByRole('button', { name: spokenLabel!.slice(5), exact: true });
@@ -61,6 +113,13 @@ test.describe('Core loop — Photo Naming trials persist', () => {
 
     const events = await readEvents();
     const utterances = await readUtterances();
+    await expect.poll(() => Object.fromEntries(practiceRequests), { timeout: 10_000 })
+      .toMatchObject({ photos: 200, user_adaptation_profiles: 200, app_events: 201 });
+    expect(await readFirstCues(client, session.user.id, 'stall')).toMatchObject([{
+      profile_id: patient.id, session_id: events[0].session_id, trial_index: 1,
+      evidence: { cueLevel: 1, trigger: 'stall' },
+      sessions: { user_id: session.user.id, profile_id: patient.id },
+    }]);
     expect(events).toHaveLength(expectedTrials);
     expect(utterances).toHaveLength(expectedTrials);
     expect(events.map((event) => event.trial_index)).toEqual([1, 2, 3]);
@@ -74,7 +133,9 @@ test.describe('Core loop — Photo Naming trials persist', () => {
       expect(event.attempt_id).toBeTruthy();
       expect(event.session_id).toBeTruthy();
       expect(event.exercise_slug).toBe('photo_naming');
-      expect(event.sessions.user_id).toBe(session.user.id);
+      expect(event.profile_id).toBe(patient.id);
+      expect(event.sessions).toMatchObject({ user_id: session.user.id, profile_id: patient.id });
+      expect(event.task_parameters).toMatchObject({ trial_mode: 'recognition', trial_mode_source: 'response_input' });
       expect(Number.isFinite(event.reaction_time_ms)).toBe(true);
       expect(event.reaction_time_ms).toBeGreaterThanOrEqual(0);
       // Independent contract: both real writes must retain the same captured
@@ -96,5 +157,32 @@ test.describe('Core loop — Photo Naming trials persist', () => {
     await expect(page).toHaveURL(/\/exercise\/photo-naming/);
     expect(await readEvents()).toEqual(events);
     expect(await readUtterances()).toEqual(utterances);
+  });
+
+  test('a patient at saved Level 5 can request a hint and have it recorded for the active trial', async ({ anonPage: page, isolatedSession }) => {
+    test.slow();
+    const { session, client } = isolatedSession;
+    const patient = await readPatient(client, session.user.id);
+    const { error } = await client.from('clinical_progression_state').upsert({
+      user_id: session.user.id, profile_id: patient.id, exercise_slug: 'photo-naming',
+      current_level: 5, stable_level: 5, support_baseline: 0,
+    }, { onConflict: 'profile_id,exercise_slug' });
+    if (error) throw new Error(`Cannot set the synthetic patient's saved level: ${error.message}`);
+
+    await page.goto('/exercise/photo-naming');
+    const start = page.getByRole('button', { name: /^(start|begin|let'?s go)/i }).first();
+    const hint = page.getByRole('button', { name: 'Need a hint?' });
+    await expect(start.or(hint).first()).toBeVisible({ timeout: 30_000 });
+    if (await start.isVisible()) await start.click();
+    await expect(page.getByText(/^Level 5(?:\s|$)/)).toBeVisible();
+    await hint.click();
+
+    await expect.poll(() => readFirstCues(client, session.user.id, 'user_request'), {
+      timeout: 15_000, message: 'A requested hint must be saved once with its patient and session',
+    }).toMatchObject([{
+      profile_id: patient.id, session_id: expect.any(String), trial_index: 1,
+      evidence: { cueType: expect.any(String), cueLevel: expect.any(Number), trigger: 'user_request' },
+      sessions: { user_id: session.user.id, profile_id: patient.id },
+    }]);
   });
 });

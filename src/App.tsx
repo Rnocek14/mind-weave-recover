@@ -270,7 +270,7 @@ const App = () => (
                   <Route path="/speech-profile" element={<AppLayout><SpeechProfile /></AppLayout>} />
                   
                   {/* Clinician routes - with header */}
-                  <Route path="/clinician" element={<Navigate to="/clinician/review" replace />} />
+                  <Route path="/clinician" element={<Navigate to="/clinician/dashboard" replace />} />
                   <Route path="/clinician/caseload" element={<AppLayout><ClinicianProtectedRoute><ClinicianPanel /></ClinicianProtectedRoute></AppLayout>} />
                   <Route path="/clinician/dashboard" element={<AppLayout><ClinicianProtectedRoute><ClinicianPanel /></ClinicianProtectedRoute></AppLayout>} />
                   <Route path="/clinician/review" element={<AppLayout><ClinicianProtectedRoute><PatientHub /></ClinicianProtectedRoute></AppLayout>} />

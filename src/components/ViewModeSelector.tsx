@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useUiMode } from "@/hooks/useUiMode";
 import { useUserPermissions } from "@/hooks/useUserPermissions";
 import { useAuth } from "@/hooks/useAuth";
@@ -13,33 +13,38 @@ import {
 } from "@/components/ui/select";
 import { User, Users, Stethoscope, Settings } from "lucide-react";
 
-const MODE_CONFIG: Record<UiMode, { label: string; icon: typeof User; description: string }> = {
+const MODE_CONFIG: Record<UiMode, { label: string; icon: typeof User; description: string; home: string }> = {
   patient: {
     label: "Patient",
     icon: User,
     description: "Simplified recovery view",
+    home: "/dashboard",
   },
   caregiver: {
     label: "Caregiver",
     icon: Users,
     description: "Progress tracking & support",
+    home: "/caregiver",
   },
   clinician: {
     label: "Clinician",
     icon: Stethoscope,
-    description: "Diagnostic deep dive",
+    description: "Caseload, patient progress and care plans",
+    home: "/clinician/dashboard",
   },
   admin: {
     label: "Admin",
     icon: Settings,
-    description: "System & pipeline health",
+    description: "Program activity and cohort research",
+    home: "/admin",
   },
 };
 
 export function ViewModeSelector() {
   const { uiMode, setUiMode } = useUiMode();
+  const { pathname } = useLocation();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { isAdmin, isClinician, isCaregiver, isLoading } = useUserPermissions(user?.id);
 
   // Only surface modes the user is actually entitled to (DB roles).
@@ -52,36 +57,28 @@ export function ViewModeSelector() {
     ...(isAdmin ? ['admin' as UiMode] : []),
   ];
 
-  // If the active uiMode is no longer permitted, fall back to the highest
-  // mode the user can still use (defaults to patient).
-  useEffect(() => {
-    if (isLoading) return;
-    if (!availableModes.includes(uiMode)) {
-      setUiMode(availableModes[availableModes.length - 1] ?? 'patient');
-    }
-  }, [uiMode, availableModes, isLoading, setUiMode]);
+  const section = pathname.split("/")[1];
+  const routeMode = (section === "admin" || section === "clinician") && availableModes.includes(section)
+    ? section : null;
+  const activeMode = routeMode ?? (availableModes.includes(uiMode) ? uiMode : availableModes[availableModes.length - 1]);
+  const loading = authLoading || isLoading;
+  const Icon = MODE_CONFIG[activeMode].icon;
 
+  useEffect(() => {
+    if (!loading && activeMode !== uiMode) setUiMode(activeMode);
+  }, [activeMode, loading, setUiMode, uiMode]);
 
   return (
-    <Select value={uiMode} onValueChange={(value) => {
+    <Select value={activeMode} disabled={loading} onValueChange={(value) => {
       const mode = value as UiMode;
       setUiMode(mode);
-      // Navigate to the appropriate home for the new role
-      const target =
-        mode === 'admin' ? '/admin'
-        : mode === 'clinician' ? '/clinician/review'
-        : mode === 'caregiver' ? '/caregiver'
-        : '/dashboard';
-      navigate(target);
+      navigate(MODE_CONFIG[mode].home);
     }}>
-      <SelectTrigger className="w-[140px] h-9">
+      <SelectTrigger aria-label="Workspace" className="h-9 w-[108px] sm:w-[140px]">
         <SelectValue>
           <div className="flex items-center gap-2">
-            {(() => {
-              const Icon = MODE_CONFIG[uiMode].icon;
-              return <Icon className="h-4 w-4" />;
-            })()}
-            <span className="text-sm">{MODE_CONFIG[uiMode].label}</span>
+            {!loading && <Icon aria-hidden="true" className="h-4 w-4" />}
+            <span className="text-sm">{loading ? "Workspace" : MODE_CONFIG[activeMode].label}</span>
           </div>
         </SelectValue>
       </SelectTrigger>

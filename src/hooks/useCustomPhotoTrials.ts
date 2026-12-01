@@ -38,14 +38,14 @@ const generateSimpleSemanticFoils = (target: string): string[] => {
   return commonFoils.filter(f => f.toLowerCase() !== target.toLowerCase()).slice(0, 3);
 };
 
-export const useCustomPhotoTrials = (userId: string | undefined) => {
+export const useCustomPhotoTrials = (userId: string | undefined, profileId: string | undefined) => {
   return useQuery({
-    queryKey: ['custom-photo-trials', userId],
+    queryKey: ['custom-photo-trials', userId, profileId],
     queryFn: async () => {
-      if (!userId) return [];
-      const photos = await getUserPhotos(userId);
+      if (!userId || !profileId) return [];
+      const photos = await getUserPhotos(userId, profileId);
       return Promise.all(photos.map(convertUserPhotoToTrial));
     },
-    enabled: !!userId,
+    enabled: !!userId && !!profileId,
   });
 };
