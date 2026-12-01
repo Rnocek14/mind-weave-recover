@@ -22,7 +22,7 @@ import { buildPresetLesson, type LessonPreset } from '@/lib/dailyLessonEngine';
 import { ClinicalProfile } from '@/lib/clinicalProfileMapper';
 import { cn } from '@/lib/utils';
 import { recommendNextSession, type SessionRecommendation } from '@/lib/sessionRecommender';
-import { useUiMode } from '@/hooks/useUiMode';
+import { ClinicianDashboardLink } from '@/components/ClinicianDashboardLink';
 import { useUiProfile } from '@/hooks/useUiProfile';
 import { variantClass, isSimplified, isMinimal } from '@/lib/ui/variantClass';
 import { UiVariantPicker } from '@/components/dev/UiVariantPicker';
@@ -101,8 +101,6 @@ export default function Today() {
   const { recordSelfStart } = useSurvivorSelfStart();
   const isOfflineMode = typeof window !== 'undefined' && localStorage.getItem('offlineMode') === 'true';
   const { mode, setMode } = useCoachingMode();
-  const { isAtLeast } = useUiMode();
-  const canSeeClinicianHub = isAtLeast('clinician');
   const { profile: uiProfile } = useUiProfile();
   const variant = uiProfile.variant;
   const simplified = isSimplified(variant);
@@ -390,6 +388,7 @@ export default function Today() {
       base: 'min-h-dvh bg-background flex flex-col',
       neglect: 'pr-2',
     })}>
+      <ClinicianDashboardLink />
       <div className={variantClass(variant, {
         base: 'flex-1 flex items-center justify-center p-6 pb-20',
         neglect: 'justify-end pr-8',
@@ -610,16 +609,6 @@ export default function Today() {
           })()}
         </div>
       </div>
-
-      {/* Clinician Hub shortcut — only visible to clinicians/admins */}
-      {canSeeClinicianHub && (
-        <button
-          onClick={() => navigate('/clinician/review')}
-          className="fixed top-4 right-4 z-50 px-3 py-1.5 rounded-full text-xs font-medium bg-primary text-primary-foreground shadow-lg hover:opacity-90 transition-opacity"
-        >
-          Clinician Hub →
-        </button>
-      )}
 
       <PatientTabBar />
       <UiVariantPicker />
