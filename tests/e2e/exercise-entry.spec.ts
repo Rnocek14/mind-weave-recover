@@ -16,31 +16,23 @@ import { test, expect } from './fixtures/safeTest';
  * signed-out visitor the CORRECT outcome is a bounce to /auth. Asserting
  * "never /auth" for that route was asserting the guard is broken.
  */
-const ENTRY_ROUTES: Array<{ path: string; requiresAuth: boolean }> = [
-  { path: '/games', requiresAuth: false },
-  { path: '/games/photo-naming/about', requiresAuth: false },
-  { path: '/exercise/photo-naming', requiresAuth: true },
+const ENTRY_ROUTES = [
+  { path: '/games', destination: '/games', heading: 'Activity Library' },
+  { path: '/games/photo-naming/about', destination: '/games/photo-naming/about', heading: 'Name That Photo' },
+  { path: '/exercise/photo-naming', destination: '/auth', heading: 'Welcome to NeuroSpark' },
 ];
 
 test.describe('Exercise entry routes render', () => {
-  for (const { path, requiresAuth } of ENTRY_ROUTES) {
+  for (const { path, destination, heading } of ENTRY_ROUTES) {
     test(`${path} loads without page errors`, async ({ page }) => {
       const errors: string[] = [];
       page.on('pageerror', (e) => errors.push(e.message));
 
-      const resp = await page.goto(path);
+      const resp = await page.goto(path, { waitUntil: 'domcontentloaded' });
       expect(resp?.ok()).toBeTruthy();
-      await page.waitForLoadState('networkidle');
-
-      const landed = new URL(page.url()).pathname;
-      if (requiresAuth) {
-        // The guard firing IS the pass condition for a signed-out visitor.
-        expect(landed, `${path} should send a signed-out visitor to /auth`).toBe('/auth');
-      } else {
-        expect(landed, `${path} is public and must not bounce`).not.toBe('/auth');
-      }
-      // Body present.
-      await expect(page.locator('body')).toBeVisible();
+      // Authentication and the lazy route can finish after the browser is idle.
+      await expect(page).toHaveURL(url => url.pathname === destination, { timeout: 10_000 });
+      await expect(page.getByRole('heading', { level: 1, name: heading, exact: true })).toBeVisible();
 
       expect(errors, `${path} page errors:\n${errors.join('\n')}`).toEqual([]);
     });
