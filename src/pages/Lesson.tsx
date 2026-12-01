@@ -1,3 +1,4 @@
+import { ClinicianDashboardLink } from "@/components/ClinicianDashboardLink";
 import { useLocation, Navigate } from "react-router-dom";
 import { LessonFlow } from "@/components/LessonFlow";
 import { useStrugglingWords } from "@/hooks/useStrugglingWords";
@@ -52,13 +53,16 @@ const Lesson = () => {
 
 
   return (
-    <LessonFlow 
-      key={runId}
-      lesson={lesson} 
-      clinicalProfile={clinicalProfile}
-      todayFocus={todayFocus}
-      focusWords={focusWords}
-    />
+    <>
+      <ClinicianDashboardLink />
+      <LessonFlow
+        key={runId}
+        lesson={lesson}
+        clinicalProfile={clinicalProfile}
+        todayFocus={todayFocus}
+        focusWords={focusWords}
+      />
+    </>
   );
 };
 

@@ -138,7 +138,8 @@ export default function ClinicianPanel() {
           <h1 className="text-xl font-bold">Clinician Dashboard</h1>
           <Badge variant="secondary" className="text-xs">{patients.length} patients</Badge>
         </div>
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <Button asChild variant="outline" size="sm"><Link to="/today">Daily session</Link></Button>
           <RoleHelpButton role="clinician" spotlight className="h-7 w-7" />
           <Button
             variant="outline"

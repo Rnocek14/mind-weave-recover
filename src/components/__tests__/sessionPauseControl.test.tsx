@@ -19,6 +19,10 @@ import { MemoryRouter } from 'react-router-dom';
 import { SessionPauseControl } from '@/components/SessionPauseControl';
 import { voiceController } from '@/lib/voiceController';
 
+const permission = vi.hoisted(() => ({ isClinician: false }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'account' } }) }));
+vi.mock('@/hooks/useUserPermissions', () => ({ useUserPermissions: () => permission }));
+
 const stopAllVoiceMock = vi.fn();
 vi.mock('@/lib/voiceControllerStop', () => ({
   stopAllVoice: () => stopAllVoiceMock(),
@@ -32,6 +36,7 @@ const renderAt = (path: string) =>
   );
 
 beforeEach(() => {
+  permission.isClinician = false;
   stopAllVoiceMock.mockClear();
   voiceController.notifySpeakingChanged(false);
 });
@@ -67,6 +72,14 @@ describe('SessionPauseControl — behavior that must survive the fix', () => {
   it('stays out of the way everywhere else', () => {
     renderAt('/today');
     expect(screen.queryByLabelText(/pause session/i)).toBeNull();
+  });
+
+  it.each([true, false])('offers a dashboard return only for a permitted clinician (%s)', (isClinician) => {
+    permission.isClinician = isClinician;
+    renderAt('/exercise/photo-naming');
+    fireEvent.click(screen.getByLabelText(/pause session/i));
+    const link = screen.queryByRole('link', { name: 'Clinician dashboard' });
+    expect(link?.getAttribute('href') ?? null).toBe(isClinician ? '/clinician/dashboard' : null);
   });
 
   it('opens the paused overlay', () => {

@@ -21,6 +21,7 @@ import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Pause, Play, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ClinicianDashboardLink } from "@/components/ClinicianDashboardLink";
 import { AboutGameLink } from '@/components/leveling/AboutGameLink';
 import { useUiProfile } from '@/hooks/useUiProfile';
 import { variantClass, isMinimal } from '@/lib/ui/variantClass';
@@ -218,6 +219,8 @@ export function SessionPauseControl() {
                 End session early
               </Button>
             </div>
+
+            <ClinicianDashboardLink />
 
             {/* Text size — the highest-value accessibility control for this
                 population, surfaced where a caregiver naturally looks for
