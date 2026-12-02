@@ -13,6 +13,7 @@ import { Play, Pause, Volume2, ExternalLink } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { patientReviewUrl } from "@/lib/clinical/patientReviewUrl";
 import { Link } from "react-router-dom";
 import { isScoredClinicalEvidence } from "@/lib/clinical/scoredEvidence";
 
@@ -24,6 +25,9 @@ interface Props {
 
 interface Clip {
   id: string;
+  profileId: string;
+  attemptId: string | null;
+  support: string | null;
   sessionId: string | null;
   targetWord: string | null;
   transcript: string | null;
@@ -97,11 +101,6 @@ function ClipRow({ clip, label, tone }: { clip: Clip | null; label: string; tone
     );
   }
 
-  const matches =
-    clip.targetWord &&
-    clip.transcript &&
-    clip.targetWord.toLowerCase() === clip.transcript.toLowerCase();
-
   return (
     <div className="flex items-center gap-3 py-2">
       <Button
@@ -122,7 +121,7 @@ function ClipRow({ clip, label, tone }: { clip: Clip | null; label: string; tone
           {clip.confidence !== null && (
             <Badge variant="outline" className="text-xs font-normal"
               title="Speech transcription confidence; not patient voice verification">
-              Transcription: {Math.round((clip.confidence || 0) * 100)}%
+              Transcript confidence: {Math.round((clip.confidence || 0) * 100)}%
             </Badge>
           )}
           {!clip.isCorrect && clip.errorType && (
@@ -131,18 +130,14 @@ function ClipRow({ clip, label, tone }: { clip: Clip | null; label: string; tone
             </Badge>
           )}
         </div>
-        <div className="text-sm font-medium text-foreground truncate">
-          "{clip.transcript || "—"}"
-        </div>
-        {clip.targetWord && !matches && (
-          <div className="text-[11px] text-muted-foreground truncate">
-            target: <span className="font-medium">{clip.targetWord}</span>
-          </div>
-        )}
+        <div className="text-sm break-words"><span className="font-medium">Target</span> {clip.targetWord || "Unavailable"}</div>
+        <div className="text-sm break-words"><span className="font-medium">Transcript</span> <span>"{clip.transcript || "—"}"</span></div>
+        <div className="text-xs text-muted-foreground">Support · {clip.support?.replace(/_/g, " ") || "Unrecorded"}</div>
+        <time className="text-xs text-muted-foreground" dateTime={clip.createdAt}>{new Date(clip.createdAt).toLocaleString()}</time>
       </div>
       {playbackError && <span role="status" className="text-xs text-muted-foreground">{playbackError}</span>}
       {clip.sessionId && (
-        <Link aria-label="Open recorded session" to={`/sessions/${clip.sessionId}`} className="text-muted-foreground hover:text-foreground shrink-0">
+        <Link aria-label="Open recorded session" to={patientReviewUrl(clip.profileId, clip.sessionId, clip.attemptId)} className="text-muted-foreground hover:text-foreground shrink-0">
           <ExternalLink className="w-3.5 h-3.5" />
         </Link>
       )}
@@ -187,7 +182,7 @@ export function ClinicianListenCard({ userId, profileId }: Props) {
       let q = supabase
         .from("utterance_analyses")
         .select(
-          "id, profile_id, session_id, target_word, transcript, audio_storage_path, created_at, is_correct, asr_confidence, recording_duration_ms, did_speak, error_type, validity_label, counts_toward_score, clinician_validity_override"
+          "id, profile_id, session_id, attempt_id, cue_type_given, target_word, transcript, audio_storage_path, created_at, is_correct, asr_confidence, recording_duration_ms, did_speak, error_type, validity_label, counts_toward_score, clinician_validity_override"
         )
         .eq("user_id", userId)
         .gte("created_at", since)
@@ -230,6 +225,9 @@ export function ClinicianListenCard({ userId, profileId }: Props) {
         r
           ? {
               id: r.id,
+              profileId: profileId!,
+              attemptId: r.attempt_id,
+              support: r.cue_type_given,
               sessionId: r.session_id,
               targetWord: r.target_word,
               transcript: r.transcript,
@@ -259,7 +257,7 @@ export function ClinicianListenCard({ userId, profileId }: Props) {
   return (
     <Card className="p-4 sm:p-5 min-w-0">
       <div className="text-[11px] uppercase tracking-wide text-muted-foreground font-semibold mb-3">
-        Voice Evidence
+        Voice recordings · last 7 days
       </div>
       {loading ? (
         <div className="text-sm text-muted-foreground py-4 text-center">Loading clips…</div>

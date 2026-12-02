@@ -37,19 +37,24 @@ export function cueObservation(slug: string | null, parameters: unknown) {
 }
 
 type CueObservation = NonNullable<ReturnType<typeof cueObservation>>;
-export function cueEvidence(observations: {trial: CueObservation; recent: boolean}[]): string[] {
-  const groups = new Map<string, {trial: CueObservation; counts: number[]; cued: number[]}>();
-  for (const {trial,recent} of observations) {
+export type CueExample = {sessionId: string; attemptId: string; at: number};
+export type CueHistory = {trial: CueObservation; recent: boolean; example?: CueExample};
+export function cueEvidence(observations: CueHistory[], examples?: Record<string, CueExample>): string[] {
+  const groups = new Map<string, {trial: CueObservation; counts: number[]; cued: number[]; example?: CueExample}>();
+  for (const {trial,recent,example} of observations) {
     const g = groups.get(trial.key) ?? {trial, counts:[0,0], cued:[0,0]};
     const period = Number(recent);
     g.counts[period]++;
     if (trial.cued) g.cued[period]++;
+    if (recent && trial.cued && example && (!g.example || example.at > g.example.at)) g.example = example;
     groups.set(trial.key,g);
   }
   const reasons = [];
-  for (const {trial,counts,cued} of groups.values()) {
+  for (const {trial,counts,cued,example} of groups.values()) {
     if (Math.min(...counts) < MIN_COMPARE_ATTEMPTS || cued[1]/counts[1] <= cued[0]/counts[0]) continue;
-    reasons.push(`${trial.game.replace(/_/g, " ")} · D${trial.level}, ${trial.mode.replace(/_/g, " ")}: cues on ${cued[1]}/${counts[1]} scored production attempts this week vs ${cued[0]}/${counts[0]} in the preceding 7 days`);
+    const reason = `${trial.game.replace(/_/g, " ")} · D${trial.level}, ${trial.mode.replace(/_/g, " ")}: cues on ${cued[1]}/${counts[1]} scored production attempts this week vs ${cued[0]}/${counts[0]} in the preceding 7 days`;
+    reasons.push(reason);
+    if (examples && example) examples[reason] = example;
   }
   return reasons;
 }

@@ -26,6 +26,9 @@ import { Volume2, VolumeX } from "lucide-react";
 
 interface SessionReviewTabProps {
   profileId: string | undefined;
+  session?: string | null;
+  attempt?: string | null;
+  onSessionChange?: (id: string) => void;
 }
 
 interface SessionLite {
@@ -50,20 +53,20 @@ function Section({ title, description, children }: {
   );
 }
 
-export function SessionReviewTab({ profileId }: SessionReviewTabProps) {
+export function SessionReviewTab(props: SessionReviewTabProps) {
   // Reset selection, evidence, filters and child audio state together, before
   // any render can display the old patient's recordings under the new ID.
-  return <ProfileSessionReview key={profileId ?? 'no-profile'} profileId={profileId} />;
+  return <ProfileSessionReview key={JSON.stringify([props.profileId, props.session, props.attempt])} {...props} />;
 }
 
-function ProfileSessionReview({ profileId }: SessionReviewTabProps) {
+function ProfileSessionReview({ profileId, session, attempt, onSessionChange }: SessionReviewTabProps) {
   const [sessions, setSessions] = useState<SessionLite[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(true);
   const [sessionsError, setSessionsError] = useState(false);
   const [reload, setReload] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [errorFilter, setErrorFilter] = useState<string | null>(null);
-  const { trials, loading: trialsLoading, loadedSessionId, fetchTrials } = useSessionDetail();
+  const { trials, linkedEvent, playbackError, loading: trialsLoading, loadedSessionId, fetchTrials, playAudio, playingId } = useSessionDetail();
 
   useEffect(() => {
     if (!profileId) {
@@ -87,8 +90,15 @@ function ProfileSessionReview({ profileId }: SessionReviewTabProps) {
         if (cancelled) return;
         if (error) throw error;
         const rows = (data ?? []) as SessionLite[];
+        if (session && !rows.some(row => row.id === session)) {
+          const result = await supabase.from("sessions").select("id, started_at, duration_sec")
+            .eq("profile_id", profileId).eq("id", session).maybeSingle();
+          if (cancelled) return;
+          if (result.error) throw result.error;
+          if (result.data) rows.push(result.data);
+        }
         setSessions(rows);
-        setSelectedId((current) => rows.some((row) => row.id === current)
+        setSelectedId((current) => session ? rows.find(row => row.id === session)?.id ?? null : rows.some((row) => row.id === current)
           ? current : rows[0]?.id ?? null);
       } catch (error) {
         if (cancelled) return;
@@ -101,14 +111,14 @@ function ProfileSessionReview({ profileId }: SessionReviewTabProps) {
       }
     })();
     return () => { cancelled = true; };
-  }, [profileId, reload]);
+  }, [profileId, session, reload]);
 
   useEffect(() => {
     if (selectedId) {
       setErrorFilter(null);
-      void fetchTrials(selectedId);
+      void fetchTrials(selectedId, selectedId === session ? attempt : null);
     }
-  }, [selectedId, fetchTrials]);
+  }, [selectedId, session, attempt, fetchTrials]);
 
   const selectedSession = useMemo(
     () => sessions.find((s) => s.id === selectedId) || null,
@@ -157,6 +167,7 @@ function ProfileSessionReview({ profileId }: SessionReviewTabProps) {
     return trials.filter((t) => categoryOfTrial(t).includes(errorFilter));
   }, [trials, errorFilter]);
 
+  const selectedAttempt = trials.find(trial => trial.attempt_id === attempt) ?? linkedEvent;
   if (sessionsLoading) {
     return (
       <div className="space-y-3 p-2">
@@ -177,7 +188,7 @@ function ProfileSessionReview({ profileId }: SessionReviewTabProps) {
   if (sessions.length === 0) {
     return (
       <div className="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground text-center">
-        No completed sessions yet for this patient.
+        {session ? "Linked session unavailable for this patient." : "No completed sessions yet for this patient."}
       </div>
     );
   }
@@ -186,7 +197,7 @@ function ProfileSessionReview({ profileId }: SessionReviewTabProps) {
     <div className="space-y-5 p-1">
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-sm text-muted-foreground">Reviewing session:</span>
-        <Select value={selectedId ?? undefined} onValueChange={setSelectedId}>
+        <Select value={selectedId ?? ""} onValueChange={onSessionChange ?? setSelectedId}>
           <SelectTrigger className="w-auto min-w-[220px] h-9"><SelectValue /></SelectTrigger>
           <SelectContent>
             {sessions.map((s) => (
@@ -204,7 +215,7 @@ function ProfileSessionReview({ profileId }: SessionReviewTabProps) {
         </Select>
       </div>
 
-      {trialsLoading || !selectedSession ? (
+      {!selectedId && session ? <p role="status">Linked session unavailable for this patient. Choose a recent session above.</p> : trialsLoading || !selectedSession ? (
         <div className="space-y-3">
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-32 w-full" />
@@ -213,10 +224,22 @@ function ProfileSessionReview({ profileId }: SessionReviewTabProps) {
       ) : loadedSessionId !== selectedId ? (
         <div className="space-y-3 rounded-lg border p-4 text-sm">
           <p>Evidence for this session is not loaded. No previous session results are shown.</p>
-          <Button variant="outline" onClick={() => selectedId && void fetchTrials(selectedId)}>Retry</Button>
+          <Button variant="outline" onClick={() => selectedId && void fetchTrials(selectedId, selectedId === session ? attempt : null)}>Retry</Button>
         </div>
       ) : (
         <>
+          {attempt && selectedId === session && <section className="space-y-1 rounded-lg border p-4 text-sm">
+            <h3 className="font-semibold">Selected attempt</h3>
+            {selectedAttempt ? <>
+              <p>{selectedAttempt.exercise_slug?.replace(/[_-]/g, " ")} · {selectedAttempt.created_at && new Date(selectedAttempt.created_at).toLocaleString()}</p>
+              <p>Target · {selectedAttempt.target_word || "Unavailable"}</p>
+              <p>Transcript · {selectedAttempt.transcript || "Unavailable"}</p>
+              <p>Support · {(selectedAttempt.cue_type_given || selectedAttempt.taskParameters?.support_used || "Unrecorded").replace(/_/g, " ")}</p>
+              {selectedAttempt.audio_storage_path ? <Button variant="outline" size="sm" onClick={() => void playAudio(selectedAttempt.audio_storage_path!, selectedAttempt.attempt_id)}>
+                {playingId === selectedAttempt.attempt_id ? "Stop recording" : "Play recording"}</Button> : <p>No recording for this attempt.</p>}
+              {playbackError === attempt && <p role="status">Recording unavailable for playback.</p>}
+            </> : <p>This attempt is unavailable in the selected session.</p>}
+          </section>}
           <SessionSummaryStrip
             startedAt={selectedSession.started_at}
             durationSec={selectedSession.duration_sec}
@@ -238,7 +261,7 @@ function ProfileSessionReview({ profileId }: SessionReviewTabProps) {
                   trials={trials}
                   sessionId={selectedId}
                   profileId={profileId}
-                  onOverridden={() => selectedId && fetchTrials(selectedId)}
+                  onOverridden={() => selectedId && fetchTrials(selectedId, selectedId === session ? attempt : null)}
                 />
               </TabsContent>
               <TabsContent value="across" className="mt-3">

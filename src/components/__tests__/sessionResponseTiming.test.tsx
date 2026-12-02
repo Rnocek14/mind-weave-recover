@@ -169,7 +169,7 @@ describe('session response-time displays', () => {
       trial('measured-answer', { latency_ms: 20000, audio_meta: metadata(2000) }),
       trial('legacy-answer'),
     ];
-    render(<SessionsTab userId="synthetic-user" profileId="synthetic-profile" windowSize={7} />);
+    render(<MemoryRouter><SessionsTab userId="synthetic-user" profileId="synthetic-profile" windowSize={7} /></MemoryRouter>);
     await screen.findByText('Avg 1.0s');
     fireEvent.click(screen.getByRole('button', { name: /Wed, Oct 28/ }));
     const exercise = await screen.findByRole('button', { name: /Photo Naming.*3 trials/ });
@@ -182,7 +182,7 @@ describe('session response-time displays', () => {
   it('clinician session summaries display a measured zero without an audio or adaptation signal', async () => {
     state.rows.sessions = [session];
     state.rows.exercise_events = [{ ...trial('event-zero'), reaction_time_ms: 0, score: 1 }];
-    render(<SessionsTab userId="synthetic-user" profileId="synthetic-profile" windowSize={7} />);
+    render(<MemoryRouter><SessionsTab userId="synthetic-user" profileId="synthetic-profile" windowSize={7} /></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('Avg 0.0s')).toBeTruthy());
   });
 });

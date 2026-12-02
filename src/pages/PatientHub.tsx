@@ -13,8 +13,8 @@
  *
  * Sticky documentation bar (Copy Note / EHR / Print) is preserved.
  */
-import { useState, useMemo, useCallback } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useState, useMemo, useCallback } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { RoleHelpButton } from "@/components/RoleHelpButton";
@@ -48,6 +48,7 @@ import { computeEngagementScore } from "@/lib/computeEngagementScore";
 import { toast } from "sonner";
 
 import { SessionsTab } from "@/components/patient-hub/SessionsTab";
+import { patientReviewUrl } from "@/lib/clinical/patientReviewUrl";
 import { SessionReviewTab } from "@/components/patient-hub/SessionReviewTab";
 import { SpeechProfileTab } from "@/components/patient-hub/SpeechProfileTab";
 import { PatientInfoTab } from "@/components/patient-hub/PatientInfoTab";
@@ -113,11 +114,23 @@ function SelectedPatientHub({ subject, patientUserId, isAdmin }: {
 }) {
   const navigate = useNavigate();
   const profileId = subject.id;
+  const [params] = useSearchParams();
+  const session = params.get("session");
+  const attempt = params.get("attempt");
+  const state = useLocation().state;
+  const queue = state?.profileId === profileId ? state : null;
 
   const [windowSize, setWindowSize] = useState<WindowSize>(7);
   // Tab values: "overview" (sessions + intel), "review" (session review + speech), "plan" (patient info)
   const [activeTab, setActiveTab] = useState("overview");
   const [detailOpen, setDetailOpen] = useState(false);
+  useEffect(() => {
+    if (!session) return;
+    setActiveTab("review");
+    setDetailOpen(true);
+    const frame = requestAnimationFrame(() => document.getElementById("clinical-detail")?.scrollIntoView({ block: "start" }));
+    return () => cancelAnimationFrame(frame);
+  }, [session, attempt]);
   const [retry, setRetry] = useState(0);
 
   const { timeline, flags, lastActiveDate, error: snapshotError, refetch: refetchSnapshot, isLoading: snapshotLoading } =
@@ -228,6 +241,7 @@ function SelectedPatientHub({ subject, patientUserId, isAdmin }: {
               Cohort
             </Button>
           )}
+          <span className="text-xs text-muted-foreground">History</span>
           <Select value={String(windowSize)} onValueChange={(v) => setWindowSize(Number(v) as WindowSize)}>
             <SelectTrigger className="w-24 h-8 text-xs">
               <SelectValue />
@@ -241,9 +255,18 @@ function SelectedPatientHub({ subject, patientUserId, isAdmin }: {
         </div>
       </div>
 
+      {queue?.reasons?.length > 0 && <Card className="p-4">
+        <h2 className="font-semibold">Reason for review</h2>
+        <ul className="space-y-2 text-sm">{queue.reasons.map((reason: string) => {
+          const source = queue.examples?.[reason];
+          return <li key={reason}>{reason} {source && <Link className="underline" state={queue}
+            to={patientReviewUrl(profileId, source.sessionId, source.attemptId)}>Review matching attempt</Link>}</li>;
+        })}</ul>
+      </Card>}
       <nav aria-label="Patient review" className="flex flex-wrap gap-2">
-        <Button variant="secondary" size="sm" onClick={() => openDetail("review")}>Review attempts</Button>
-        <Button variant="outline" size="sm" onClick={() => openDetail("plan")}>Open patient plan</Button>
+        <Button variant="secondary" size="sm" onClick={() => openDetail("overview")}>Recent sessions</Button>
+        <Button variant="outline" size="sm" onClick={() => document.getElementById("voice-recordings")?.focus()}>Voice recordings</Button>
+        <Button variant="outline" size="sm" onClick={() => openDetail("plan")}>Patient plan</Button>
       </nav>
       <div data-tour="ph-status">
         {isLoading ? <div role="status" className="text-sm text-muted-foreground">Loading weekly review…</div> :
@@ -262,7 +285,7 @@ function SelectedPatientHub({ subject, patientUserId, isAdmin }: {
             trialCount={sessionStats.trialCount} sessionCount={sessionStats.sessionCount} />}
       </div>
 
-      <div data-tour="ph-listen">
+      <div id="voice-recordings" tabIndex={-1} data-tour="ph-listen">
         <ClinicianListenCard userId={patientUserId} profileId={profileId} />
       </div>
 
@@ -350,7 +373,8 @@ function SelectedPatientHub({ subject, patientUserId, isAdmin }: {
                     <h3 className="text-sm font-semibold text-foreground">Session Review</h3>
                     <span className="text-[11px] text-muted-foreground">Voice clips, errors, cue response</span>
                   </div>
-                  <SessionReviewTab profileId={profileId} />
+                  <SessionReviewTab profileId={profileId} session={session} attempt={attempt}
+                    onSessionChange={id => navigate(patientReviewUrl(profileId, id), {state: queue})} />
                 </section>
 
                 <section id="review-speech" className="scroll-mt-4 border-t border-border pt-5">

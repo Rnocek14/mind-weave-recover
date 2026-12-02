@@ -152,7 +152,7 @@ export default function ClinicianPanel() {
               if (!p.lastActiveDate) reasons.push("No recorded activity date in the past 14 days");
               else if ((practiceDaysAgo(p.lastActiveDate) ?? 0) >= 3) reasons.push(`Last recorded practice ${p.lastActiveDate} · ${practiceDaysAgo(p.lastActiveDate)} days ago`);
               reasons.push(...(p.reviewEvidence ?? []));
-              return <li key={p.profileId}><button type="button" onClick={() => handlePatientClick(p.profileId)}
+              return <li key={p.profileId}><button type="button" onClick={() => navigate(`/clinician/review?profile=${encodeURIComponent(p.profileId)}`, {state: {profileId: p.profileId, reasons, examples: p.cueExamples}})}
                 className="flex w-full items-center gap-3 px-5 py-3 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset">
                 <span aria-hidden="true" className={`h-9 w-1 shrink-0 rounded-full ${p.criticalAlertCount ? "bg-destructive" : "bg-amber-500"}`} />
                 <span className="min-w-0 flex-1"><span className="block break-words font-semibold">{p.name}</span><span className="block text-sm text-muted-foreground">{reasons.join(" · ")}</span></span>

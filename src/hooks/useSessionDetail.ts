@@ -55,6 +55,8 @@ type ShadowEvidence = Pick<TrialData,
 
 export function useSessionDetail() {
   const [trials, setTrials] = useState<TrialData[]>([]);
+  const [linkedEvent, setLinkedEvent] = useState<TrialData | null>(null);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadedSessionId, setLoadedSessionId] = useState<string | null>(null);
   const [playingId, setPlayingId] = useState<string | null>(null);
@@ -78,12 +80,14 @@ export function useSessionDetail() {
       audioRef.current = null;
     }
     setPlayingId(null);
+    setPlaybackError(null);
   }, []);
 
-  const fetchTrials = useCallback(async (sessionId: string) => {
+  const fetchTrials = useCallback(async (sessionId: string, requestedAttempt?: string | null) => {
     const request = ++requestRef.current;
     stopAudio();
     setTrials([]);
+    setLinkedEvent(null);
     setLoadedSessionId(null);
     setLoading(true);
     try {
@@ -98,20 +102,23 @@ export function useSessionDetail() {
       if (request !== requestRef.current) return;
       if (uaError) throw uaError;
 
-      let rows: TrialData[];
+      let rows: TrialData[] = [];
       if (uaData && uaData.length > 0) {
         rows = uaData.map((r) => ({
           ...r, response_time_ms: readUtteranceResponseTimeMs(r.audio_meta),
           source_table: 'utterance_analyses' as const,
         }));
-      } else {
-        const { data: eeData, error: eeError } = await supabase
+      }
+      if (!rows.length || (requestedAttempt && !rows.some(row => row.attempt_id === requestedAttempt))) {
+        let query = supabase
           .from("exercise_events")
           .select(
             "attempt_id, exercise_slug, score, reaction_time_ms, error_type, cue_type_given, cue_was_effective, cue_level, audio_storage_path, recording_duration_ms, semantic_similarity, phonological_similarity, browser_transcript, whisper_transcript, task_parameters, outputs, created_at, validity_label, validity_reason, counts_toward_score, clinician_validity_override, acoustic_metrics"
           )
           .eq("session_id", sessionId)
           .order("created_at", { ascending: true });
+        if (rows.length && requestedAttempt) query = query.eq("attempt_id", requestedAttempt);
+        const { data: eeData, error: eeError } = await query;
         if (request !== requestRef.current) return;
         if (eeError) throw eeError;
 
@@ -145,7 +152,8 @@ export function useSessionDetail() {
           clinician_validity_override: (ev as any).clinician_validity_override ?? null,
           source_table: 'exercise_events' as const,
         }));
-        rows = mapped;
+        if (rows.length) setLinkedEvent(mapped.find(row => row.attempt_id === requestedAttempt) ?? null);
+        else rows = mapped;
       }
 
       // Read the location actually written by useExerciseTelemetry. The old
@@ -209,22 +217,25 @@ export function useSessionDetail() {
         .createSignedUrl(path, 60);
       if (request !== audioRequestRef.current) return;
       if (error) throw error;
-      if (data?.signedUrl) {
-        const audio = new Audio(data.signedUrl);
-        const finish = () => {
-          if (request === audioRequestRef.current) {
-            audioRef.current = null;
-            setPlayingId(null);
-          }
-        };
-        audio.onended = finish;
-        audio.onerror = finish;
-        audioRef.current = audio;
-        setPlayingId(attemptId);
-        await audio.play();
-      }
+      if (!data?.signedUrl) throw new Error("Recording URL unavailable");
+      const audio = new Audio(data.signedUrl);
+      const finish = () => {
+        if (request === audioRequestRef.current) {
+          audioRef.current = null;
+          setPlayingId(null);
+        }
+      };
+      audio.onended = finish;
+      audio.onerror = () => {
+        if (request === audioRequestRef.current) setPlaybackError(attemptId);
+        finish();
+      };
+      audioRef.current = audio;
+      setPlayingId(attemptId);
+      await audio.play();
     } catch (err) {
       if (request !== audioRequestRef.current) return;
+      setPlaybackError(attemptId);
       console.error("Error playing audio:", err);
       audioRef.current?.pause();
       audioRef.current = null;
@@ -232,5 +243,5 @@ export function useSessionDetail() {
     }
   }, [playingId, stopAudio]);
 
-  return { trials, loading, loadedSessionId, fetchTrials, playAudio, stopAudio, playingId };
+  return { trials, linkedEvent, playbackError, loading, loadedSessionId, fetchTrials, playAudio, stopAudio, playingId };
 }
