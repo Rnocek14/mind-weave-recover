@@ -4,6 +4,7 @@ import { PatientCard } from "@/components/clinician/PatientCard";
 import {
   CaseloadFilters,
   filterAndSortCaseload,
+  compareReviewOrder,
   type RiskFilter,
   type EngagementFilter,
   type SortPreset,
@@ -25,7 +26,7 @@ import {
   Brain, ClipboardList
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
-import { localYYYYMMDD } from "@/lib/localDate";
+import { practiceDaysAgo } from "@/lib/localDate";
 
 export default function ClinicianPanel() {
   const { patients, isLoading, error, lastUpdatedAt, refetch, isAdmin } = useClinicianCaseload();
@@ -80,19 +81,10 @@ export default function ClinicianPanel() {
 
   // Needs attention patients
   const needsAttention = useMemo(() => {
-    const now = new Date();
-    const threeDaysAgo = localYYYYMMDD(new Date(now.getTime() - 3 * 86400000));
     return patients.filter(p =>
-      p.criticalAlertCount > 0 ||
-      p.trend === "down" ||
-      (!p.lastActiveDate || p.lastActiveDate <= threeDaysAgo) ||
-      (p.activeAlertCount > 0 && p.trend !== "up")
-    ).sort((a, b) => {
-      if (a.criticalAlertCount !== b.criticalAlertCount) return b.criticalAlertCount - a.criticalAlertCount;
-      if (a.trend === "down" && b.trend !== "down") return -1;
-      if (b.trend === "down" && a.trend !== "down") return 1;
-      return b.activeAlertCount - a.activeAlertCount;
-    });
+      p.criticalAlertCount > 0 || p.activeAlertCount > 0 || p.trend === "down" ||
+      !p.lastActiveDate || (practiceDaysAgo(p.lastActiveDate) ?? 0) >= 3
+    ).sort(compareReviewOrder);
   }, [patients]);
 
   const activePatients = patients.filter(p => p.adherenceDays7d > 0).length;
@@ -158,7 +150,7 @@ export default function ClinicianPanel() {
               else if (p.activeAlertCount) reasons.push(`${p.activeAlertCount} active alert${p.activeAlertCount === 1 ? "" : "s"}`);
               if (p.trend === "down") reasons.push("Lower practice scores");
               if (!p.lastActiveDate) reasons.push("No recorded activity date");
-              else if (p.lastActiveDate <= localYYYYMMDD(new Date(Date.now() - 3 * 86400000))) reasons.push("Practice gap of 3+ days");
+              else if ((practiceDaysAgo(p.lastActiveDate) ?? 0) >= 3) reasons.push("Practice gap of 3+ days");
               return <li key={p.profileId}><button type="button" onClick={() => handlePatientClick(p.profileId)}
                 className="flex w-full items-center gap-3 px-5 py-3 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset">
                 <span aria-hidden="true" className={`h-9 w-1 shrink-0 rounded-full ${p.criticalAlertCount ? "bg-destructive" : "bg-amber-500"}`} />
@@ -171,10 +163,10 @@ export default function ClinicianPanel() {
           <div className="flex items-center gap-2"><Activity className="size-5 text-primary" /><h2 className="text-xl font-semibold tracking-tight">Practice coverage</h2></div>
           <p className="mt-4 text-sm">{hasData ? `${activePatients} of ${patients.length} patients recorded practice in the past 7 days.` : "Practice coverage is pending."}</p>
           <div aria-hidden="true" className="my-3 h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-teal-600" style={{ width: `${hasData && patients.length ? activePatients / patients.length * 100 : 0}%` }} /></div>
-          {hasData && patients.length > 0 && <dl className="grid grid-cols-2 gap-3 border-t pt-3 text-sm">
+          {hasData && patients.length > 0 && <details><summary className="cursor-pointer py-2 text-sm font-medium">Practice averages</summary><dl className="grid grid-cols-2 gap-3 border-t pt-3 text-sm">
             <div><dt className="text-muted-foreground">Mean active days</dt><dd className="font-semibold">{meanDays} of 7</dd></div>
             <div><dt className="text-muted-foreground">Mean practice score</dt><dd className="font-semibold">{meanScore == null ? "No scores" : `${meanScore}%`}</dd><dd className="text-xs text-muted-foreground">{withScore.length} with scores</dd></div>
-          </dl>}
+          </dl><p className="mt-2 text-xs text-muted-foreground">Each patient with scores contributes equally. Task difficulty and cueing can vary.</p></details>}
           {isAdmin && <Link to="/admin/cohort-research" className="mt-4 block rounded-lg border bg-card p-3 hover:border-primary">
             <span className="flex items-center justify-between font-semibold">Compare patient cohorts <ArrowRight className="size-4" /></span>
             <span className="text-sm text-muted-foreground">Explore practice change by game, stroke mechanism and aphasia type.</span>

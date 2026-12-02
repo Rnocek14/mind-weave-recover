@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/button";
+import { practiceDaysAgo } from "@/lib/localDate";
 import {
   Select,
   SelectContent,
@@ -11,7 +11,7 @@ import { Search, SlidersHorizontal } from "lucide-react";
 import type { CaseloadPatient } from "@/hooks/useClinicianCaseload";
 
 export type RiskFilter = "all" | "critical" | "any_alert" | "none";
-export type EngagementFilter = "all" | "inactive_3d" | "inactive_5d";
+export type EngagementFilter = "all" | "inactive_3d" | "inactive_5d" | "unknown";
 export type SortPreset = "needs_attention" | "most_inactive" | "declining" | "improving" | "alpha";
 
 interface CaseloadFiltersProps {
@@ -46,6 +46,7 @@ export function CaseloadFilters({
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
+            aria-label="Search patients"
             placeholder="Search patients..."
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
@@ -64,37 +65,38 @@ export function CaseloadFilters({
         <SlidersHorizontal className="w-4 h-4 text-muted-foreground" />
 
         <Select value={riskFilter} onValueChange={(v) => onRiskFilterChange(v as RiskFilter)}>
-          <SelectTrigger className="w-[130px] h-8 text-xs">
+          <SelectTrigger aria-label="Filter by alerts" className="w-[130px] h-8 text-xs">
             <SelectValue placeholder="Risk" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All risk</SelectItem>
+            <SelectItem value="all">All alert levels</SelectItem>
             <SelectItem value="critical">Critical only</SelectItem>
             <SelectItem value="any_alert">Has alerts</SelectItem>
             <SelectItem value="none">No alerts</SelectItem>
           </SelectContent>
         </Select>
 
-        <Select value={engagementFilter} onValueChange={(v) => onEngagementFilterChange(v as EngagementFilter)}>
-          <SelectTrigger className="w-[140px] h-8 text-xs">
-            <SelectValue placeholder="Engagement" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All engagement</SelectItem>
-            <SelectItem value="inactive_3d">Inactive ≥3d</SelectItem>
-            <SelectItem value="inactive_5d">Inactive ≥5d</SelectItem>
-          </SelectContent>
-        </Select>
+        <select
+          aria-label="Filter by recorded practice"
+          className="h-9 rounded-md border border-input bg-background px-2 text-xs"
+          value={engagementFilter}
+          onChange={e => onEngagementFilterChange(e.target.value as EngagementFilter)}
+        >
+          <option value="all">All practice</option>
+          <option value="inactive_3d">Practice gap ≥3d</option>
+          <option value="inactive_5d">Practice gap ≥5d</option>
+          <option value="unknown">No activity date</option>
+        </select>
 
         <Select value={sortPreset} onValueChange={(v) => onSortPresetChange(v as SortPreset)}>
-          <SelectTrigger className="w-[160px] h-8 text-xs">
+          <SelectTrigger aria-label="Sort patients" className="w-[160px] h-8 text-xs">
             <SelectValue placeholder="Sort" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="needs_attention">Needs attention</SelectItem>
             <SelectItem value="most_inactive">Most inactive</SelectItem>
-            <SelectItem value="declining">Declining performance</SelectItem>
-            <SelectItem value="improving">Most improved</SelectItem>
+            <SelectItem value="declining">Lower practice scores</SelectItem>
+            <SelectItem value="improving">Higher practice scores</SelectItem>
             <SelectItem value="alpha">Alphabetical</SelectItem>
           </SelectContent>
         </Select>
@@ -115,7 +117,7 @@ export function filterAndSortCaseload(
 
   // Search
   if (search.trim()) {
-    const q = search.toLowerCase();
+    const q = search.trim().toLowerCase();
     filtered = filtered.filter(
       (p) =>
         p.name.toLowerCase().includes(q) ||
@@ -136,11 +138,8 @@ export function filterAndSortCaseload(
   if (engagementFilter !== "all") {
     const thresholdDays = engagementFilter === "inactive_3d" ? 3 : 5;
     filtered = filtered.filter((p) => {
-      if (!p.lastActiveDate) return true; // no activity = inactive
-      const days = Math.floor(
-        (Date.now() - new Date(p.lastActiveDate).getTime()) / (1000 * 60 * 60 * 24)
-      );
-      return days >= thresholdDays;
+      const days = practiceDaysAgo(p.lastActiveDate);
+      return engagementFilter === "unknown" ? days === null : days !== null && days >= thresholdDays;
     });
   }
 
@@ -148,16 +147,9 @@ export function filterAndSortCaseload(
   filtered.sort((a, b) => {
     switch (sortPreset) {
       case "needs_attention":
-        // Critical first, then alerts, then inactive
-        if (a.criticalAlertCount !== b.criticalAlertCount)
-          return b.criticalAlertCount - a.criticalAlertCount;
-        if (a.activeAlertCount !== b.activeAlertCount)
-          return b.activeAlertCount - a.activeAlertCount;
-        // Then by days since last active (desc)
-        return daysSince(a.lastActiveDate) - daysSince(b.lastActiveDate);
-
+        return compareReviewOrder(a, b);
       case "most_inactive":
-        return daysSince(b.lastActiveDate) - daysSince(a.lastActiveDate);
+        return comparePracticeAge(a, b);
 
       case "declining":
         return (a.accuracyDelta7d ?? 0) - (b.accuracyDelta7d ?? 0);
@@ -176,9 +168,15 @@ export function filterAndSortCaseload(
   return filtered;
 }
 
-function daysSince(dateStr: string | null): number {
-  if (!dateStr) return 999;
-  return Math.floor(
-    (Date.now() - new Date(dateStr).getTime()) / (1000 * 60 * 60 * 24)
-  );
+function comparePracticeAge(a: CaseloadPatient, b: CaseloadPatient) {
+  // Known date-only strings sort chronologically. Missing dates have no measurable gap.
+  if (!a.lastActiveDate || !b.lastActiveDate) return Number(!a.lastActiveDate) - Number(!b.lastActiveDate);
+  return a.lastActiveDate.localeCompare(b.lastActiveDate);
+}
+
+export function compareReviewOrder(a: CaseloadPatient, b: CaseloadPatient) {
+  return b.criticalAlertCount - a.criticalAlertCount ||
+    b.activeAlertCount - a.activeAlertCount ||
+    Number(b.trend === "down") - Number(a.trend === "down") ||
+    comparePracticeAge(a, b) || a.name.localeCompare(b.name);
 }

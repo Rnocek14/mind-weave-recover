@@ -1,3 +1,4 @@
+import { practiceDaysAgo } from "@/lib/localDate";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -42,10 +43,8 @@ function trendLabel(trend: CaseloadPatient["trend"]): string {
 }
 
 function daysSinceLabel(dateStr: string | null): string {
-  if (!dateStr) return "No recorded activity";
-  const days = Math.floor(
-    (Date.now() - new Date(dateStr).getTime()) / (1000 * 60 * 60 * 24)
-  );
+  const days = practiceDaysAgo(dateStr);
+  if (days === null) return "No recorded activity";
   if (days === 0) return "Today";
   if (days === 1) return "Yesterday";
   return `${days}d ago`;
@@ -69,10 +68,7 @@ export function PatientCard({ patient, onClick }: PatientCardProps) {
 
   const hasCritical = criticalAlertCount > 0;
   const hasAlerts = activeAlertCount > 0;
-  const daysSinceActive = lastActiveDate
-    ? Math.floor((Date.now() - new Date(lastActiveDate).getTime()) / (1000 * 60 * 60 * 24))
-    : Infinity;
-  const isInactive = daysSinceActive >= 3;
+  const isInactive = (practiceDaysAgo(lastActiveDate) ?? 0) >= 3;
 
   const hasSufficientTrials = trials7d >= 10 && priorTrials7d >= 10;
   const trialDelta = hasSufficientTrials && priorTrials7d > 0
