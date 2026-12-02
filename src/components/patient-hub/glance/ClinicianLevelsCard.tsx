@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { CLINICAL_LADDER_REGISTRY } from "@/lib/clinicalLadderRegistry";
 import { Layers } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,7 @@ const logFields = "id, exercise_slug, trial_index, created_at, difficulty, diffi
 type Trial = { id: string; exercise_slug: string; trial_index: number; created_at: string; difficulty: number;
   difficulty_change_direction: string | null; difficulty_change_from: number | null; difficulty_change_to: number | null;
   escalation_blocked: boolean; success_rate: number | null };
-type Stage = { exercise_slug: string; current_level: number; last_updated_at: string };
+type Stage = { exercise_slug: string; current_level: number; progress_pct?: number; consecutive_success_sessions?: number; last_updated_at: string };
 
 async function readRecentTrials(profileId: string, since: string) {
   const [tagged, sessions] = await Promise.all([
@@ -70,7 +71,7 @@ export function ClinicianLevelsCard({ userId, profileId }: { userId: string; pro
     queryKey: ["clinician-saved-stage", userId, profileId], retry: false,
     queryFn: async () => {
       const { data, error } = await supabase.from("clinical_progression_state")
-        .select("exercise_slug, current_level, last_updated_at").eq("profile_id", profileId);
+        .select("exercise_slug, current_level, last_updated_at, progress_pct, consecutive_success_sessions").eq("profile_id", profileId);
       if (error) throw error;
       return data;
     },
@@ -91,6 +92,8 @@ export function ClinicianLevelsCard({ userId, profileId }: { userId: string; pro
         const changed = latest?.difficulty_change_direction === "up" || latest?.difficulty_change_direction === "down";
         const presented = latest?.difficulty_change_from ?? (changed ? null : latest?.difficulty);
         const profile = getGameClinicalProfile(slug);
+        const ladder = CLINICAL_LADDER_REGISTRY[slug];
+        const rung = stage && ladder?.status === "full" ? ladder.rows?.find(row => row.level === stage.current_level) : undefined;
         return <li key={slug} className="space-y-1.5 py-2">
           <div className="text-sm font-medium">{profile?.title ?? slug.replace(/-/g, " ")}</div>
           {profile?.dominantAxis && <p className="text-xs text-muted-foreground">Practice target · {profile.dominantAxis}</p>}
@@ -99,6 +102,14 @@ export function ClinicianLevelsCard({ userId, profileId }: { userId: string; pro
             {latest && <span>{presented == null ? "Presented difficulty unknown" : `Presented D${presented}`}</span>}
             {latest?.difficulty_change_to != null && <span>Next D{latest.difficulty_change_to}</span>}
           </div>
+          {rung && <p className="text-sm">Stage goal: {rung.description}</p>}
+          {stage && <details className="text-xs text-muted-foreground"><summary className="cursor-pointer py-1">Saved stage details</summary>
+            {stage.current_level < 8 && stage.progress_pct != null && <p>Recorded progress toward the next stage: {Math.round(stage.progress_pct)}%.</p>}
+            {stage.consecutive_success_sessions != null && <p>Consecutive sessions recorded as successful: {stage.consecutive_success_sessions}.</p>}
+            <p>Last saved {new Date(stage.last_updated_at).toLocaleDateString()}.</p>
+            {rung && <p>{rung.tierStatusDetail}</p>}
+            {!rung && <p>A reviewed stage description is unavailable for this game and level.</p>}
+          </details>}
           <div className="text-xs text-muted-foreground">{trials.isError ? "Trial count unavailable" : `${count} recorded adaptation ${count === 1 ? "trial" : "trials"}`}
             {latest?.escalation_blocked && " · Increase held on last trial"}
             {latest?.success_rate != null && ` · Last recorded success rate ${Math.round(latest.success_rate * 100)}%`}

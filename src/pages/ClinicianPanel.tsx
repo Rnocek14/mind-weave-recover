@@ -82,7 +82,7 @@ export default function ClinicianPanel() {
   // Needs attention patients
   const needsAttention = useMemo(() => {
     return patients.filter(p =>
-      p.criticalAlertCount > 0 || p.activeAlertCount > 0 || p.trend === "down" ||
+      (p.reviewEvidence?.length ?? 0) > 0 || p.criticalAlertCount > 0 || p.activeAlertCount > 0 || p.trend === "down" ||
       !p.lastActiveDate || (practiceDaysAgo(p.lastActiveDate) ?? 0) >= 3
     ).sort(compareReviewOrder);
   }, [patients]);
@@ -148,9 +148,10 @@ export default function ClinicianPanel() {
               const reasons = [];
               if (p.criticalAlertCount) reasons.push(`${p.criticalAlertCount} critical alert${p.criticalAlertCount === 1 ? "" : "s"}`);
               else if (p.activeAlertCount) reasons.push(`${p.activeAlertCount} active alert${p.activeAlertCount === 1 ? "" : "s"}`);
-              if (p.trend === "down") reasons.push("Lower practice scores");
-              if (!p.lastActiveDate) reasons.push("No recorded activity date");
-              else if ((practiceDaysAgo(p.lastActiveDate) ?? 0) >= 3) reasons.push("Practice gap of 3+ days");
+              if (p.trend === "down") reasons.push(`Practice score ${p.accuracyDelta7d} percentage points vs preceding week (${p.trials7d} vs ${p.priorTrials7d} scored responses)`);
+              if (!p.lastActiveDate) reasons.push("No recorded activity date in the past 14 days");
+              else if ((practiceDaysAgo(p.lastActiveDate) ?? 0) >= 3) reasons.push(`Last recorded practice ${p.lastActiveDate} · ${practiceDaysAgo(p.lastActiveDate)} days ago`);
+              reasons.push(...(p.reviewEvidence ?? []));
               return <li key={p.profileId}><button type="button" onClick={() => handlePatientClick(p.profileId)}
                 className="flex w-full items-center gap-3 px-5 py-3 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset">
                 <span aria-hidden="true" className={`h-9 w-1 shrink-0 rounded-full ${p.criticalAlertCount ? "bg-destructive" : "bg-amber-500"}`} />
