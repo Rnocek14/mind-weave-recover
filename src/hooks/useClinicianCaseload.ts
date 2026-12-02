@@ -6,7 +6,10 @@ import { useAuth } from "@/hooks/useAuth";
 import { localYYYYMMDD } from "@/lib/localDate";
 import { isComparableScoredEvent } from "@/lib/clinical/metricsPresentation";
 
+import { cueObservation, cueEvidence, dailyDoseEvidence } from "@/lib/clinical/queueEvidence";
+
 export interface CaseloadPatient {
+  reviewEvidence?: string[];
   profileId: string;
   userId: string;
   name: string;
@@ -127,6 +130,7 @@ export function useClinicianCaseload() {
         // Step 3: Batch fetch events for all sessions
         const sessionOwner = new Map(sessions14d.map(s => [s.id,s.profile_id]));
         const allSessionIds = [...sessionOwner.keys()];
+        const cues = new Map<string, {trial: NonNullable<ReturnType<typeof cueObservation>>; recent: boolean}[]>();
         const eventsBySession = new Map<string, number[]>();
 
         if (allSessionIds.length > 0) {
@@ -137,7 +141,7 @@ export function useClinicianCaseload() {
           for (const chunk of chunks) {
             const events = await readAllById(after => {
               let q = supabase.from("exercise_events")
-                .select("id, session_id, profile_id, score, exercise_slug, counts_toward_score, validity_label, clinician_validity_override, task_parameters, engagement_flags")
+                .select("id, created_at, session_id, profile_id, score, exercise_slug, counts_toward_score, validity_label, clinician_validity_override, task_parameters, engagement_flags")
                 .in("session_id",chunk).order("id").limit(500);
               if (after) q = q.gt("id",after);
               return q;
@@ -148,6 +152,14 @@ export function useClinicianCaseload() {
               // review. Never restore invalid caregiver/noise/assisted samples
               // by averaging raw scores in the caseload.
               if ((event.profile_id && event.profile_id !== sessionOwner.get(event.session_id)) || !isComparableScoredEvent(event)) continue;
+              const trial = cueObservation(event.exercise_slug, event.task_parameters);
+              const owner = sessionOwner.get(event.session_id);
+              const at = event.created_at && new Date(event.created_at);
+              if (trial && owner && at && at >= fourteenAgoDate && at <= now) {
+                const history = cues.get(owner) ?? [];
+                history.push({trial, recent: at >= sevenAgoDate});
+                cues.set(owner,history);
+              }
               const scores = eventsBySession.get(event.session_id) ?? [];
               const score = event.score!;
               scores.push(score <= 1 ? score * 100 : score);
@@ -215,6 +227,26 @@ export function useClinicianCaseload() {
           }
         }
 
+        const yesterday = new Date(now);
+        yesterday.setDate(yesterday.getDate() - 1);
+        const day = localYYYYMMDD(yesterday);
+        const [targets, dailyLogs, domains] = await Promise.all([
+          readAllById(after => {
+            let q = supabase.from("dose_targets").select("id,profile_id,domain_slug,target_frequency,target_value,prescribed_by").lte("effective_from",day).or(`effective_until.is.null,effective_until.gte.${day}`).order("id").limit(500);
+            if (after) q = q.gt("id",after);
+            return q;
+          }),
+          readAllById(after => {
+            let q = supabase.from("dose_logs").select("id,profile_id,domain_slug,dose_value").eq("log_date",day).order("id").limit(500);
+            if (after) q = q.gt("id",after);
+            return q;
+          }),
+          readAllById(after => {
+            let q = supabase.from("recovery_domains").select("id,slug,display_name,dose_unit").order("id").limit(500);
+            if (after) q = q.gt("id",after);
+            return q;
+          }),
+        ]);
         // Step 6: Assemble patient cards
         const result: CaseloadPatient[] = profiles.map(p => {
           const cp = p.clinical_profile as Record<string, any> | null;
@@ -254,6 +286,7 @@ export function useClinicianCaseload() {
           const adherenceDays = activeDaysByProfile.get(p.id)?.size || 0;
 
           return {
+            reviewEvidence: [...dailyDoseEvidence(targets.filter(t => t.profile_id === p.id), dailyLogs.filter(l => l.profile_id === p.id), domains, day), ...cueEvidence(cues.get(p.id) ?? [])],
             profileId: p.id,
             userId: p.user_id,
             name: p.profile_name,
