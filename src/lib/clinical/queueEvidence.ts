@@ -49,7 +49,7 @@ export function cueEvidence(observations: {trial: CueObservation; recent: boolea
   const reasons = [];
   for (const {trial,counts,cued} of groups.values()) {
     if (Math.min(...counts) < MIN_COMPARE_ATTEMPTS || cued[1]/counts[1] <= cued[0]/counts[0]) continue;
-    reasons.push(`${trial.game.replaceAll("_"," ")} · D${trial.level}, ${trial.mode.replaceAll("_"," ")}: cues on ${cued[1]}/${counts[1]} scored production attempts this week vs ${cued[0]}/${counts[0]} in the preceding 7 days`);
+    reasons.push(`${trial.game.replace(/_/g, " ")} · D${trial.level}, ${trial.mode.replace(/_/g, " ")}: cues on ${cued[1]}/${counts[1]} scored production attempts this week vs ${cued[0]}/${counts[0]} in the preceding 7 days`);
   }
   return reasons;
 }
