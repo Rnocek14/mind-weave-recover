@@ -32,3 +32,11 @@ it("shows every qualifying patient, explains missing activity and scopes researc
   expect(within(screen.getByRole("list")).getAllByRole("button", { name: /No recorded activity date/ })).toHaveLength(6);
   expect(screen.queryByRole("link", { name: /Compare patient cohorts/ })).toBeNull();
 });
+
+it("keeps an open alert visible when practice scores rise", () => {
+  open([{ profileId: "case-a", userId: "a", name: "Case A", strokeDate: null, daysPostStroke: null,
+    aphasiaLabel: null, aphasiaType: null, laterality: null, chronicity: null, strokeMechanism: null,
+    trials7d: 15, priorTrials7d: 15, adherenceDays7d: 3, avgAccuracy7d: 80, accuracyDelta7d: 10,
+    activeAlertCount: 1, criticalAlertCount: 0, lastActiveDate: new Date().toISOString().slice(0,10), trend: "up" }]);
+  expect(within(screen.getByRole("list")).getByRole("button", { name: /Case A.*1 active alert/ })).toBeVisible();
+});

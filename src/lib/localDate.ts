@@ -27,3 +27,10 @@ export function localDayStart(date: Date = new Date()): Date {
   start.setHours(0, 0, 0, 0);
   return start;
 }
+
+/** Calendar age of a date-only practice record, in the viewer's local time. */
+export function practiceDaysAgo(date: string | null, now = new Date()): number | null {
+  if (!date) return null;
+  const recorded = new Date(date + "T00:00:00");
+  return Number.isFinite(recorded.getTime()) ? localDayNumber(now) - localDayNumber(recorded) : null;
+}
