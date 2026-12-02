@@ -76,17 +76,17 @@ export function CaseloadFilters({
           </SelectContent>
         </Select>
 
-        <Select value={engagementFilter} onValueChange={(v) => onEngagementFilterChange(v as EngagementFilter)}>
-          <SelectTrigger aria-label="Filter by recorded practice" className="w-[140px] h-8 text-xs">
-            <SelectValue placeholder="Engagement" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All practice</SelectItem>
-            <SelectItem value="inactive_3d">Practice gap ≥3d</SelectItem>
-            <SelectItem value="unknown">No activity date</SelectItem>
-            <SelectItem value="inactive_5d">Practice gap ≥5d</SelectItem>
-          </SelectContent>
-        </Select>
+        <select
+          aria-label="Filter by recorded practice"
+          className="h-9 rounded-md border border-input bg-background px-2 text-xs"
+          value={engagementFilter}
+          onChange={e => onEngagementFilterChange(e.target.value as EngagementFilter)}
+        >
+          <option value="all">All practice</option>
+          <option value="inactive_3d">Practice gap ≥3d</option>
+          <option value="inactive_5d">Practice gap ≥5d</option>
+          <option value="unknown">No activity date</option>
+        </select>
 
         <Select value={sortPreset} onValueChange={(v) => onSortPresetChange(v as SortPreset)}>
           <SelectTrigger aria-label="Sort patients" className="w-[160px] h-8 text-xs">
