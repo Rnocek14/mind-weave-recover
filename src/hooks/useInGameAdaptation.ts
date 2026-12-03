@@ -56,6 +56,8 @@ export interface TrialResult {
   errorType?: string;
   timedOut?: boolean;
   cueWasShown?: boolean;
+  cueLevel?: number;
+  gradedScore?: number;
 }
 
 // Configuration options
@@ -375,8 +377,7 @@ export const useInGameAdaptation = (options: InGameAdaptationOptions) => {
               level: previousLevel,
             };
 
-            // Notify the engine — narrator can render "cue_dependency_hold".
-            onDifficultyChange?.(previousLevel, blockReason, 'down');
+            // A held level must not trigger a step-down sound or replace upcoming items.
             onEscalationBlocked?.(evtBlocked);
 
             // Skip applying the escalation; do NOT reset trialsAtLevel.
@@ -468,6 +469,9 @@ export const useInGameAdaptation = (options: InGameAdaptationOptions) => {
             cueDependency: snapshot.cueDependency,
             successRate: snapshot.successRate,
             correct: snapshot.correct,
+            cueLevel: result.cueLevel,
+            gradedScore: result.gradedScore,
+            signalGranularity: result.gradedScore == null ? undefined : "graded",
             reactionTimeMs: snapshot.reactionTimeMs ?? null,
             frustration: snapshot.frustration,
             trialsAtLevel: snapshot.trialsAtLevel,

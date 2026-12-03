@@ -464,12 +464,7 @@ export const PhotoNamingGame = ({
     enableDifficultyAutoStepDown: true,
     enableInterventionUI: false,
     // Cue-dependency safety gate — block escalations when avg cue use is high.
-    // engagement.signals.cueDependency is avg cue level (0..3) → normalize to 0..1.
-    getCueDependencyScore: () => {
-      const avg = engagement.getState().signals.cueDependency;
-      if (!Number.isFinite(avg) || avg <= 0) return 0;
-      return Math.min(1, avg / 3);
-    },
+    getCueDependencyScore: () => engagement.getState().signals.cueDependency,
     onEscalationBlocked: ({ reason, cueDependencyScore, trialsAtLevel }) => {
       console.info('[PhotoNaming] escalation blocked', { reason, cueDependencyScore, trialsAtLevel });
       void engagement.logIntervention('cue_dependency_gate', 'hold_and_fade_cues', 'auto');
@@ -516,7 +511,7 @@ export const PhotoNamingGame = ({
       logAdaptationTrial({
         trialIndex: snap.trialIndex,
         difficulty: snap.difficulty,
-        cueLevel: showCueRef.current ? 1 : 0,
+        cueLevel,
         cueDependency: snap.cueDependency,
         successRate: snap.successRate,
         correct: snap.correct,

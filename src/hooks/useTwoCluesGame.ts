@@ -6,7 +6,8 @@
  */
 
 import { useState, useCallback, useMemo, useRef } from 'react';
-import { TwoCluesPuzzle, shufflePuzzles, getPuzzles } from '@/data/twoCluesBank';
+import { type PuzzleCategory, TwoCluesPuzzle, shufflePuzzles, getPuzzles } from '@/data/twoCluesBank';
+import { levelToTier } from '@/lib/gameLevels';
 import { orderFreshFirst, markManyUsed } from '@/lib/recency/selectWithRecency';
 import { filterKidsTwoCluesPuzzles } from '@/data/kidsContent';
 import { useKidsMode } from '@/contexts/KidsModeContext';
@@ -15,6 +16,7 @@ import { useGameSounds } from '@/hooks/useGameSounds';
 
 export interface TwoCluesTrialResult {
   puzzleId: string;
+  puzzleDifficulty?: number;
   clues: string[];
   anchors: string[];
   spokenWord: string;
@@ -44,7 +46,8 @@ export interface TwoCluesGameState {
 
 interface UseTwoCluesGameOptions {
   roundCount?: number;
-  category?: string;
+  initialEngineLevel?: number;
+  category?: PuzzleCategory;
   difficulty?: 1 | 2 | 3;
   focusPhonemes?: string[];
   onTrialComplete?: (result: TwoCluesTrialResult) => void;
@@ -54,6 +57,7 @@ interface UseTwoCluesGameOptions {
 export function useTwoCluesGame(options: UseTwoCluesGameOptions = {}) {
   const {
     roundCount = 10,
+    initialEngineLevel,
     category,
     difficulty,
     focusPhonemes,
@@ -68,7 +72,7 @@ export function useTwoCluesGame(options: UseTwoCluesGameOptions = {}) {
   // Initialize puzzles with phoneme targeting
   const initialPuzzles = useMemo(() => {
     let puzzles = getPuzzles({
-      category: category as any,
+      category,
       difficulty,
       focusPhonemes,
     });
@@ -83,10 +87,12 @@ export function useTwoCluesGame(options: UseTwoCluesGameOptions = {}) {
     const ordered = orderFreshFirst('two_clues', shufflePuzzles(puzzles), {
       tier: difficulty ?? '*',
     });
-    const picked = ordered.slice(0, roundCount);
+    const tier = initialEngineLevel != null && levelToTier(initialEngineLevel, {min:1, max:3});
+    const preferred = tier ? ordered.filter(p => p.difficulty === tier) : [];
+    const picked = [...preferred, ...ordered.filter(p => !preferred.includes(p))].slice(0, roundCount);
     markManyUsed('two_clues', picked.map((p) => p.id), { tier: difficulty ?? '*' });
     return picked;
-  }, [category, difficulty, roundCount, focusPhonemes?.join(','), kidsMode]);
+  }, [category, difficulty, roundCount, initialEngineLevel, focusPhonemes?.join(','), kidsMode]);
 
   const [state, setState] = useState<TwoCluesGameState>(() => ({
     puzzles: initialPuzzles,
@@ -101,6 +107,23 @@ export function useTwoCluesGame(options: UseTwoCluesGameOptions = {}) {
     lastResult: null,
     uniqueAnswersThisRound: new Set(),
   }));
+
+  const adaptUpcomingPuzzles = useCallback((level: number) => {
+    if (difficulty || kidsMode) return;
+    const tier = levelToTier(level, {min:1, max:3}) as 1 | 2 | 3;
+    const eligible = getPuzzles({category, difficulty: tier, focusPhonemes});
+    const ordered = orderFreshFirst('two_clues', eligible, {tier});
+    setState(prev => {
+      const seen = new Set(prev.puzzles.slice(0, prev.currentIndex + 1).map(p => p.id));
+      const remaining = prev.puzzles.length - prev.currentIndex - 1;
+      const future = [...ordered, ...prev.puzzles.slice(prev.currentIndex + 1)].filter(p => {
+        if (seen.has(p.id)) return false;
+        seen.add(p.id);
+        return true;
+      }).slice(0, remaining);
+      return {...prev, puzzles:[...prev.puzzles.slice(0, prev.currentIndex + 1), ...future]};
+    });
+  }, [category, difficulty, focusPhonemes, kidsMode]);
 
   // Start a new round (reset timer)
   const startRound = useCallback(() => {
@@ -149,6 +172,7 @@ export function useTwoCluesGame(options: UseTwoCluesGameOptions = {}) {
 
       const trialResult: TwoCluesTrialResult = {
         puzzleId: prev.currentPuzzle.id,
+        puzzleDifficulty: prev.currentPuzzle.difficulty,
         clues: prev.currentPuzzle.clues,
         anchors: prev.currentPuzzle.anchors,
         spokenWord,
@@ -224,6 +248,7 @@ export function useTwoCluesGame(options: UseTwoCluesGameOptions = {}) {
     if (currentPuzzle) {
       const skipResult: TwoCluesTrialResult = {
         puzzleId: currentPuzzle.id,
+        puzzleDifficulty: currentPuzzle.difficulty,
         clues: currentPuzzle.clues,
         anchors: currentPuzzle.anchors,
         spokenWord: '',
@@ -299,6 +324,7 @@ export function useTwoCluesGame(options: UseTwoCluesGameOptions = {}) {
     creativeCount,
 
     // Actions
+    adaptUpcomingPuzzles,
     startRound,
     submitAnswer,
     nextRound,

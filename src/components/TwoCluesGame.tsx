@@ -191,6 +191,14 @@ export function TwoCluesGame({
     exerciseSlug: 'two_clues',
   });
 
+  const game = useTwoCluesGame({
+    roundCount,
+    initialEngineLevel: bounds.suggestedStart,
+    focusPhonemes,
+    onTrialComplete,
+    onGameComplete,
+  });
+
   // Layer 2: In-Game Adaptation
   const {
     currentDifficulty,
@@ -220,6 +228,7 @@ export function TwoCluesGame({
       void engagement.logIntervention('cue_dependency_gate', 'hold_and_fade_cues', 'auto');
     },
     onDifficultyChange: (level, reason, direction) => {
+      game.adaptUpcomingPuzzles(level);
       setDifficultyChanged(direction);
       const narration = narrateAdaptation({
         direction,
@@ -277,13 +286,6 @@ export function TwoCluesGame({
     uploadRecording,
     cancelRecording,
   } = useAudioRecorder();
-
-  const game = useTwoCluesGame({
-    roundCount,
-    focusPhonemes,
-    onTrialComplete,
-    onGameComplete,
-  });
 
   // Stable refs for game values used in effects (avoids re-triggering on game object identity)
   const currentPuzzleRef = useRef(game.currentPuzzle);

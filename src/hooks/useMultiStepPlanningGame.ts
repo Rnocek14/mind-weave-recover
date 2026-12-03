@@ -61,7 +61,7 @@ export function useMultiStepPlanningGame(roundCount: number = 3, tier: number = 
     setActiveTierState(prev => {
       if (prev === t) return prev;
       setItems(prevItems => {
-        const played = prevItems.slice(0, currentIndex);
+        const played = prevItems.slice(0, currentIndex + 1);
         played.forEach(i => seenIdsRef.current.add(i.id));
         const remaining = roundCount - played.length;
         if (remaining <= 0) return prevItems;
@@ -111,7 +111,7 @@ export function useMultiStepPlanningGame(roundCount: number = 3, tier: number = 
     const result: PlanningTrialResult = {
       itemId: currentItem.id,
       goal: currentItem.goal,
-      tier: activeTier,
+      tier: currentItem.tier,
       transcript,
       stepCount,
       stepsFound: score.conceptsFound,

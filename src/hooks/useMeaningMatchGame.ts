@@ -80,8 +80,8 @@ export function useMeaningMatchGame(roundCount: number = 10, difficultyLevel: nu
     setActiveTierState(prev => {
       if (prev === tier) return prev;
       setQueue(prevQueue => {
-        const past = prevQueue.slice(0, currentIndex);
-        const remainingNeeded = roundCount - currentIndex;
+        const past = prevQueue.slice(0, currentIndex + 1);
+        const remainingNeeded = roundCount - past.length;
         const fresh = buildPool(tier, seenItemIdsRef.current).slice(0, remainingNeeded);
         return [...past, ...fresh];
       });

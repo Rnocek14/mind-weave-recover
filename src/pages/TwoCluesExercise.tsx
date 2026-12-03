@@ -176,6 +176,7 @@ export default function TwoCluesExercise() {
       errorType: isCorrect ? undefined : (result.tier === 'uncertain' ? 'no_match' : 'semantic_paraphasia'),
       taskParameters: {
         puzzle_id: result.puzzleId,
+        puzzle_difficulty: result.puzzleDifficulty,
         clues: result.clues,
         anchors: result.anchors,
         match_tier: result.tier,
