@@ -68,7 +68,7 @@ export function useAbstractCompareGame(roundCount: number = 4, tier: number = 1)
     setActiveTierState(prev => {
       if (prev === t) return prev;
       setItems(prevItems => {
-        const played = prevItems.slice(0, currentIndex);
+        const played = prevItems.slice(0, currentIndex + 1);
         played.forEach(i => seenIdsRef.current.add(i.id));
         const remaining = roundCount - played.length;
         if (remaining <= 0) return prevItems;

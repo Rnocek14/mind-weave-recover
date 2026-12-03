@@ -83,7 +83,7 @@ export function useDetectiveMindGame(roundCount: number = 10, difficultyLevel: n
     setActiveTierState(prev => {
       if (prev === tier) return prev;
       setCases(prevCases => {
-        const played = prevCases.slice(0, currentIndex);
+        const played = prevCases.slice(0, currentIndex + 1);
         played.forEach(c => seenCaseIdsRef.current.add(c.id));
         const remainingNeeded = roundCount - played.length;
         if (remainingNeeded <= 0) return prevCases;
