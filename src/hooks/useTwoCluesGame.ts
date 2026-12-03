@@ -6,7 +6,7 @@
  */
 
 import { useState, useCallback, useMemo, useRef } from 'react';
-import { TwoCluesPuzzle, shufflePuzzles, getPuzzles } from '@/data/twoCluesBank';
+import { type PuzzleCategory, TwoCluesPuzzle, shufflePuzzles, getPuzzles } from '@/data/twoCluesBank';
 import { levelToTier } from '@/lib/gameLevels';
 import { orderFreshFirst, markManyUsed } from '@/lib/recency/selectWithRecency';
 import { filterKidsTwoCluesPuzzles } from '@/data/kidsContent';
@@ -47,7 +47,7 @@ export interface TwoCluesGameState {
 interface UseTwoCluesGameOptions {
   roundCount?: number;
   initialEngineLevel?: number;
-  category?: string;
+  category?: PuzzleCategory;
   difficulty?: 1 | 2 | 3;
   focusPhonemes?: string[];
   onTrialComplete?: (result: TwoCluesTrialResult) => void;
@@ -72,7 +72,7 @@ export function useTwoCluesGame(options: UseTwoCluesGameOptions = {}) {
   // Initialize puzzles with phoneme targeting
   const initialPuzzles = useMemo(() => {
     let puzzles = getPuzzles({
-      category: category as any,
+      category,
       difficulty,
       focusPhonemes,
     });
@@ -111,7 +111,7 @@ export function useTwoCluesGame(options: UseTwoCluesGameOptions = {}) {
   const adaptUpcomingPuzzles = useCallback((level: number) => {
     if (difficulty || kidsMode) return;
     const tier = levelToTier(level, {min:1, max:3}) as 1 | 2 | 3;
-    const eligible = getPuzzles({category: category as TwoCluesPuzzle['category'], difficulty: tier, focusPhonemes});
+    const eligible = getPuzzles({category, difficulty: tier, focusPhonemes});
     const ordered = orderFreshFirst('two_clues', eligible, {tier});
     setState(prev => {
       const seen = new Set(prev.puzzles.slice(0, prev.currentIndex + 1).map(p => p.id));
