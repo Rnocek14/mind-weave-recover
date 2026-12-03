@@ -122,7 +122,8 @@ export function ClinicianLevelsCard({ userId, profileId }: { userId: string; pro
           {evidence && <details className="text-sm">
             <summary className="cursor-pointer">Latest difficulty decision · {evidence.decision.escalation_blocked ? "increase held" : evidence.decision.difficulty_change_direction === "up" ? "increased" : "reduced"}</summary>
             <p>Reason · {(evidence.decision.escalation_block_reason || evidence.decision.difficulty_change_reason || "Unrecorded").replace(/_/g, " ")}</p>
-            {evidence.next ? <p>Next recorded attempt · difficulty {presentedDifficulty(evidence.next) ?? "unknown"} · {evidence.next.correct == null ? "outcome unrecorded" : evidence.next.correct ? "met task criterion" : "below task criterion"}
+            {evidence.decision.cue_level != null && <p>Recorded cue level on this attempt · {evidence.decision.cue_level}</p>}
+            {evidence.next ? <p>Next recorded attempt · engine difficulty {presentedDifficulty(evidence.next) ?? "unknown"} · {evidence.next.correct == null ? "outcome unrecorded" : evidence.next.correct ? "met task criterion" : "below task criterion"}
               {evidence.next.cue_level != null && ` · recorded cue level ${evidence.next.cue_level}`}
               {slug === "narrative-retell" && evidence.next.graded_score != null && ` · ${Math.round(evidence.next.graded_score * 100)}% story coverage`}</p>
               : <p>Next attempt unconfirmed in this session.</p>}

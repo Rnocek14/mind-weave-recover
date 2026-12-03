@@ -377,8 +377,7 @@ export const useInGameAdaptation = (options: InGameAdaptationOptions) => {
               level: previousLevel,
             };
 
-            // Notify the engine — narrator can render "cue_dependency_hold".
-            onDifficultyChange?.(previousLevel, blockReason, 'down');
+            // A held level must not trigger a step-down sound or replace upcoming items.
             onEscalationBlocked?.(evtBlocked);
 
             // Skip applying the escalation; do NOT reset trialsAtLevel.
