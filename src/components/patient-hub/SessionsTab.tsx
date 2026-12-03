@@ -4,6 +4,8 @@
  * session plan reasoning, error type badges, grouped audio, best/worst curation.
  */
 import { useState, useEffect, useMemo } from "react";
+import { Link } from "react-router-dom";
+import { patientReviewUrl } from "@/lib/clinical/patientReviewUrl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -410,6 +412,8 @@ function SessionCard({
           </div>
         )}
       </button>
+
+      {session.profile_id && <Link className="mx-4 mb-3 inline-flex text-sm underline" to={patientReviewUrl(session.profile_id, session.id)}>Review session and recordings</Link>}
 
       {/* Expanded detail */}
       {isExpanded && (

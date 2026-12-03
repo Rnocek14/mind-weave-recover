@@ -30,7 +30,7 @@ describe('ClinicianListenCard: safely selected voice examples', () => {
       if (table === 'sessions') return query(table, [{ id: 'patient-session' }]);
       if (table === 'utterance_analyses') return query(table, [
         {
-          id: 'one', session_id: 'patient-session', transcript: 'cup', target_word: 'cup',
+          id: 'one', attempt_id: 'spoken-1', session_id: 'patient-session', transcript: 'cup', target_word: 'cup',
           audio_storage_path: 'patient/recording-1.webm', created_at: new Date().toISOString(),
           is_correct: true, asr_confidence: 0.9, recording_duration_ms: 2500,
           validity_label: 'valid_attempt',
@@ -48,7 +48,8 @@ describe('ClinicianListenCard: safely selected voice examples', () => {
     await waitFor(() => expect(screen.getByText('"cup"')).toBeInTheDocument());
     expect(screen.queryByText(/the television said something/)).not.toBeInTheDocument();
     expect(screen.getByText('Clear response example')).toBeInTheDocument();
-    expect(screen.getByText('Transcription: 90%')).toHaveAttribute(
+    expect(screen.getByRole('link', {name: 'Open recorded session'})).toHaveAttribute('href', '/clinician/review?profile=opened-profile&session=patient-session&attempt=spoken-1');
+    expect(screen.getByText('Transcript confidence: 90%')).toHaveAttribute(
       'title', 'Speech transcription confidence; not patient voice verification',
     );
     expect(calls.find(c => c.table === 'sessions')?.eq).toHaveBeenCalledWith('profile_id', 'opened-profile');

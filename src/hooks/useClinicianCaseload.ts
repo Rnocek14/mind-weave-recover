@@ -6,10 +6,11 @@ import { useAuth } from "@/hooks/useAuth";
 import { localYYYYMMDD } from "@/lib/localDate";
 import { isComparableScoredEvent } from "@/lib/clinical/metricsPresentation";
 
-import { cueObservation, cueEvidence, dailyDoseEvidence } from "@/lib/clinical/queueEvidence";
+import { type CueExample, type CueHistory, cueObservation, cueEvidence, dailyDoseEvidence } from "@/lib/clinical/queueEvidence";
 
 export interface CaseloadPatient {
   reviewEvidence?: string[];
+  cueExamples?: Record<string, CueExample>;
   profileId: string;
   userId: string;
   name: string;
@@ -130,7 +131,7 @@ export function useClinicianCaseload() {
         // Step 3: Batch fetch events for all sessions
         const sessionOwner = new Map(sessions14d.map(s => [s.id,s.profile_id]));
         const allSessionIds = [...sessionOwner.keys()];
-        const cues = new Map<string, {trial: NonNullable<ReturnType<typeof cueObservation>>; recent: boolean}[]>();
+        const cues = new Map<string, CueHistory[]>();
         const eventsBySession = new Map<string, number[]>();
 
         if (allSessionIds.length > 0) {
@@ -141,7 +142,7 @@ export function useClinicianCaseload() {
           for (const chunk of chunks) {
             const events = await readAllById(after => {
               let q = supabase.from("exercise_events")
-                .select("id, created_at, session_id, profile_id, score, exercise_slug, counts_toward_score, validity_label, clinician_validity_override, task_parameters, engagement_flags")
+                .select("id, created_at, attempt_id, session_id, profile_id, score, exercise_slug, counts_toward_score, validity_label, clinician_validity_override, task_parameters, engagement_flags")
                 .in("session_id",chunk).order("id").limit(500);
               if (after) q = q.gt("id",after);
               return q;
@@ -157,7 +158,7 @@ export function useClinicianCaseload() {
               const at = event.created_at && new Date(event.created_at);
               if (trial && owner && at && at >= fourteenAgoDate && at <= now) {
                 const history = cues.get(owner) ?? [];
-                history.push({trial, recent: at >= sevenAgoDate});
+                history.push({trial, recent: at >= sevenAgoDate, example: event.attempt_id ? {sessionId: event.session_id, attemptId: event.attempt_id, at: at.getTime()} : undefined});
                 cues.set(owner,history);
               }
               const scores = eventsBySession.get(event.session_id) ?? [];
@@ -285,8 +286,10 @@ export function useClinicianCaseload() {
           const alerts = alertsByProfile.get(p.id) || { total: 0, critical: 0 };
           const adherenceDays = activeDaysByProfile.get(p.id)?.size || 0;
 
+          const cueExamples: Record<string, CueExample> = {};
           return {
-            reviewEvidence: [...dailyDoseEvidence(targets.filter(t => t.profile_id === p.id), dailyLogs.filter(l => l.profile_id === p.id), domains, day), ...cueEvidence(cues.get(p.id) ?? [])],
+            cueExamples,
+            reviewEvidence: [...dailyDoseEvidence(targets.filter(t => t.profile_id === p.id), dailyLogs.filter(l => l.profile_id === p.id), domains, day), ...cueEvidence(cues.get(p.id) ?? [], cueExamples)],
             profileId: p.id,
             userId: p.user_id,
             name: p.profile_name,

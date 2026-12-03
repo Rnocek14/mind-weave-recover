@@ -36,7 +36,7 @@ function query(result: DbResult | Promise<DbResult>) {
   return {
     select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
     not: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
-    limit: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockReturnThis(),
     then: (resolve: (value: DbResult) => unknown, reject: (reason: unknown) => unknown) =>
       Promise.resolve(result).then(resolve, reject),
   };
@@ -80,6 +80,40 @@ describe('Session Review patient isolation', () => {
     await screen.findByText('patient-b-word');
     expect(requestedSessions[1].eq).toHaveBeenCalledWith('session_id', 'b');
     expect(screen.queryByText('patient-a-word')).toBeNull();
+  });
+
+  it.each([true, false])('resolves a historical linked session within the profile (visible=%s)', async (visible) => {
+    const lookup = query(ok(visible ? session('older') : null));
+    let count = 0;
+    backend.from.mockImplementation((table: string) => {
+      if (table === 'sessions') return count++ ? lookup : query(ok([session('newest')]));
+      if (table === 'utterance_analyses') return query(ok([trial('matched')]));
+      return query(ok([]));
+    });
+    render(<SessionReviewTab profileId="patient-a" session="older" attempt="matched" />);
+    await screen.findByText(visible ? 'No recording for this attempt.' : /Linked session unavailable/);
+    expect(lookup.eq).toHaveBeenCalledWith('profile_id', 'patient-a');
+    expect(lookup.eq).toHaveBeenCalledWith('id', 'older');
+    if (!visible) expect(backend.from).not.toHaveBeenCalledWith('utterance_analyses');
+  });
+
+  it('opens an event-only attempt in a mixed session without changing the session summary', async () => {
+    const linked = query(ok([{attempt_id:'event-only', score:0, browser_transcript:'pear',
+      task_parameters:{target_word:'peach', support_used:'semantic_cue'}}]));
+    let eventReads = 0;
+    backend.from.mockImplementation((table: string) => {
+      if (table === 'sessions') return query(ok([session('selected')]));
+      if (table === 'utterance_analyses') return query(ok([trial('another-attempt')]));
+      if (table === 'exercise_events' && !eventReads++) return linked;
+      return query(ok([]));
+    });
+    render(<SessionReviewTab profileId="patient-a" session="selected" attempt="event-only" />);
+    await screen.findByText('Transcript · pear');
+    expect(screen.getByText('Support · semantic cue')).toBeVisible();
+    expect(screen.getByText('No recording for this attempt.')).toBeVisible();
+    expect(linked.eq).toHaveBeenCalledWith('session_id', 'selected');
+    expect(linked.eq).toHaveBeenCalledWith('attempt_id', 'event-only');
+    expect(screen.getByTestId('review-summary')).toHaveTextContent('accuracy=100;cues=0');
   });
 
   it('ignores an old patient session-list response after the profile changes', async () => {

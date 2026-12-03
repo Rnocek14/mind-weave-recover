@@ -19,6 +19,12 @@ it("compares only like production trials with explicit support and enough observ
   expect(cueObservation("photo-naming",{...params,trial_mode:"recognition"})).toBeNull();
   const past=Array.from({length:10},()=>({trial:a,recent:false}));
   const now=Array.from({length:10},()=>({trial:b,recent:true}));
+  const example = {sessionId:"session", attemptId:"matched", at:10};
+  const examples = {};
+  const [reason] = cueEvidence([...past, ...now, {trial:b,recent:true,example},
+    {trial:b,recent:true,example:{...example,attemptId:"older",at:5}},
+    {trial:a,recent:true,example:{...example,attemptId:"independent",at:20}}], examples);
+  expect(examples).toEqual({[reason]:example});
   expect(cueEvidence([...past,...now])[0]).toContain("10/10 scored production attempts this week vs 0/10");
   expect(cueEvidence([...past,...now.slice(1)])).toEqual([]);
   expect(cueEvidence([...past,...now.map(row=>({...row,trial:{...b,key:"another level"}}))])).toEqual([]);
