@@ -20,7 +20,7 @@ export type CueType = 'none' | 'semantic' | 'phonemic' | 'full_word';
 
 export interface TrialData {
   correct: boolean;
-  reactionTimeMs: number;
+  reactionTimeMs?: number;
   cueLevel?: number; // 0=none, 1=semantic, 2=phonemic, 3=full
   errorType?: string; // e.g. 'semantic_related', 'phonological', 'omission', 'spatial_miss'
   taskParameters?: Record<string, any>; // Current difficulty state

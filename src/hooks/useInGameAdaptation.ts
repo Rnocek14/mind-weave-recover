@@ -56,6 +56,8 @@ export interface TrialResult {
   errorType?: string;
   timedOut?: boolean;
   cueWasShown?: boolean;
+  cueLevel?: number;
+  gradedScore?: number;
 }
 
 // Configuration options
@@ -468,6 +470,9 @@ export const useInGameAdaptation = (options: InGameAdaptationOptions) => {
             cueDependency: snapshot.cueDependency,
             successRate: snapshot.successRate,
             correct: snapshot.correct,
+            cueLevel: result.cueLevel,
+            gradedScore: result.gradedScore,
+            signalGranularity: result.gradedScore == null ? undefined : "graded",
             reactionTimeMs: snapshot.reactionTimeMs ?? null,
             frustration: snapshot.frustration,
             trialsAtLevel: snapshot.trialsAtLevel,

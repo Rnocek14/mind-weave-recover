@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+import { patientReviewUrl } from "@/lib/clinical/patientReviewUrl";
 import { useQuery } from "@tanstack/react-query";
 import { CLINICAL_LADDER_REGISTRY } from "@/lib/clinicalLadderRegistry";
 import { Layers } from "lucide-react";
@@ -8,8 +10,9 @@ import { readAllById } from "@/lib/clinical/readAllById";
 import { toProgressionSlug } from "@/lib/exerciseSlugNormalizer";
 import { getGameClinicalProfile } from "@/lib/leveling/clinicalRungs";
 
-const logFields = "id, exercise_slug, trial_index, created_at, difficulty, difficulty_change_direction, difficulty_change_from, difficulty_change_to, escalation_blocked, success_rate" as const;
-type Trial = { id: string; exercise_slug: string; trial_index: number; created_at: string; difficulty: number;
+const logFields = "id, session_id, cue_level, correct, graded_score, difficulty_change_reason, escalation_block_reason, exercise_slug, trial_index, created_at, difficulty, difficulty_change_direction, difficulty_change_from, difficulty_change_to, escalation_blocked, success_rate" as const;
+type Trial = { id: string; session_id: string | null; cue_level: number | null; correct: boolean | null; graded_score: number | null;
+  difficulty_change_reason: string | null; escalation_block_reason: string | null; exercise_slug: string; trial_index: number; created_at: string; difficulty: number;
   difficulty_change_direction: string | null; difficulty_change_from: number | null; difficulty_change_to: number | null;
   escalation_blocked: boolean; success_rate: number | null };
 type Stage = { exercise_slug: string; current_level: number; progress_pct?: number; consecutive_success_sessions?: number; last_updated_at: string };
@@ -44,11 +47,24 @@ async function readRecentTrials(profileId: string, since: string) {
   return tagged;
 }
 
+function presentedDifficulty(trial: Trial) {
+  return trial.difficulty_change_from ?? (["up", "down"].includes(trial.difficulty_change_direction ?? "") ? null : trial.difficulty);
+}
+
+export function latestDecision(trials: Trial[]) {
+  const ordered = [...trials].sort((a,b) => b.created_at.localeCompare(a.created_at) || b.trial_index - a.trial_index || b.id.localeCompare(a.id));
+  const decision = ordered.find(t => t.escalation_blocked || ["up","down"].includes(t.difficulty_change_direction ?? ""));
+  if (!decision) return null;
+  const matches = decision.session_id ? ordered.filter(t => t.session_id === decision.session_id &&
+    t.created_at >= decision.created_at && t.trial_index === decision.trial_index + 1) : [];
+  return { decision, next: matches.length === 1 ? matches[0] : null };
+}
+
 export function groupPracticeLevels(stages: Stage[], trials: Trial[]) {
-  const rows = new Map<string, { slug: string; stage?: Stage; latest?: Trial; count: number }>();
+  const rows = new Map<string, { slug: string; stage?: Stage; latest?: Trial; history: Trial[]; count: number }>();
   function game(raw: string) {
     const slug = toProgressionSlug(raw);
-    const row = rows.get(slug) ?? { slug, count: 0 };
+    const row = rows.get(slug) ?? { slug, history: [], count: 0 };
     rows.set(slug, row);
     return row;
   }
@@ -58,6 +74,7 @@ export function groupPracticeLevels(stages: Stage[], trials: Trial[]) {
   }
   for (const trial of trials) {
     const row = game(trial.exercise_slug);
+    row.history.push(trial);
     row.count++;
     const last = row.latest;
     if (!last || trial.created_at > last.created_at || (trial.created_at === last.created_at &&
@@ -86,11 +103,11 @@ export function ClinicianLevelsCard({ userId, profileId }: { userId: string; pro
     {trials.isError && <p role="alert" className="text-sm">Practice difficulty unavailable. <Button variant="link" size="sm" onClick={() => trials.refetch()}>Retry practice</Button></p>}
     {stages.isPending || trials.isPending ? <p role="status" className="text-sm">Loading practice levels…</p> :
       !rows.length && !stages.isError && !trials.isError ? <p className="text-sm text-muted-foreground">No saved stage or recent adaptation trials for this patient.</p> :
-      <ul className="divide-y">{rows.map(({ slug, stage, latest, count }) => {
+      <ul className="divide-y">{rows.map(({ slug, stage, latest, history, count }) => {
         // Some engines store the post-decision difficulty on the row. The explicit
         // from/to pair preserves the challenge the person actually received.
-        const changed = latest?.difficulty_change_direction === "up" || latest?.difficulty_change_direction === "down";
-        const presented = latest?.difficulty_change_from ?? (changed ? null : latest?.difficulty);
+        const evidence = latestDecision(history);
+        const presented = latest ? presentedDifficulty(latest) : null;
         const profile = getGameClinicalProfile(slug);
         const ladder = CLINICAL_LADDER_REGISTRY[slug];
         const rung = stage && ladder?.status === "full" ? ladder.rows?.find(row => row.level === stage.current_level) : undefined;
@@ -102,6 +119,15 @@ export function ClinicianLevelsCard({ userId, profileId }: { userId: string; pro
             {latest && <span>{presented == null ? "Presented difficulty unknown" : `Presented D${presented}`}</span>}
             {latest?.difficulty_change_to != null && <span>Next D{latest.difficulty_change_to}</span>}
           </div>
+          {evidence && <details className="text-sm">
+            <summary className="cursor-pointer">Latest difficulty decision · {evidence.decision.escalation_blocked ? "increase held" : evidence.decision.difficulty_change_direction === "up" ? "increased" : "reduced"}</summary>
+            <p>Reason · {(evidence.decision.escalation_block_reason || evidence.decision.difficulty_change_reason || "Unrecorded").replace(/_/g, " ")}</p>
+            {evidence.next ? <p>Next recorded attempt · difficulty {presentedDifficulty(evidence.next) ?? "unknown"} · {evidence.next.correct == null ? "outcome unrecorded" : evidence.next.correct ? "met task criterion" : "below task criterion"}
+              {evidence.next.cue_level != null && ` · recorded cue level ${evidence.next.cue_level}`}
+              {slug === "narrative-retell" && evidence.next.graded_score != null && ` · ${Math.round(evidence.next.graded_score * 100)}% story coverage`}</p>
+              : <p>Next attempt unconfirmed in this session.</p>}
+            {evidence.decision.session_id && <Link className="underline" to={patientReviewUrl(profileId, evidence.decision.session_id)}>Review session</Link>}
+          </details>}
           {rung && <p className="text-sm">Stage goal: {rung.description}</p>}
           {stage && <details className="text-xs text-muted-foreground"><summary className="cursor-pointer py-1">Saved stage details</summary>
             {stage.current_level < 8 && stage.progress_pct != null && <p>Recorded progress toward the next stage: {Math.round(stage.progress_pct)}%.</p>}

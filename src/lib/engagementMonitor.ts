@@ -14,7 +14,7 @@ export type FatigueLevel = 'none' | 'low' | 'medium' | 'high';
 
 export interface TrialResult {
   correct: boolean;
-  reactionTimeMs: number;
+  reactionTimeMs?: number;
   timeout?: boolean;
   cueLevel: number;
   timestamp: number;
@@ -119,7 +119,8 @@ export class EngagementMonitor {
     }
 
     // Calculate median RT for baseline
-    const reactionTimes = this.recentTrials.map(t => t.reactionTimeMs).sort((a, b) => a - b);
+    const measured = this.recentTrials.map(t => t.reactionTimeMs).filter((rt): rt is number => rt != null && Number.isFinite(rt));
+    const reactionTimes = [...measured].sort((a, b) => a - b);
     const medianRT = reactionTimes[Math.floor(reactionTimes.length / 2)] || 0;
     
     // Check for latency spike (current RT > 2x median)
@@ -140,12 +141,12 @@ export class EngagementMonitor {
 
     // Calculate RT trend (first half vs second half)
     let rtTrend = 0;
-    if (this.recentTrials.length >= 6) {
-      const midpoint = Math.floor(this.recentTrials.length / 2);
-      const firstHalfRT = this.recentTrials.slice(0, midpoint)
-        .reduce((sum, t) => sum + t.reactionTimeMs, 0) / midpoint;
-      const secondHalfRT = this.recentTrials.slice(midpoint)
-        .reduce((sum, t) => sum + t.reactionTimeMs, 0) / (this.recentTrials.length - midpoint);
+    if (measured.length >= 6) {
+      const midpoint = Math.floor(measured.length / 2);
+      const firstHalfRT = measured.slice(0, midpoint)
+        .reduce((sum, t) => sum + t, 0) / midpoint;
+      const secondHalfRT = measured.slice(midpoint)
+        .reduce((sum, t) => sum + t, 0) / (measured.length - midpoint);
       rtTrend = firstHalfRT > 0 ? (secondHalfRT - firstHalfRT) / firstHalfRT : 0;
     }
 

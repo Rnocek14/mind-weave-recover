@@ -112,11 +112,11 @@ export default function NarrativeRetellExercise() {
 
     logTrial({
       correct: isCorrect,
-      reactionTimeMs: result.durationMs,
+      // Retell duration includes the response itself. Speech onset was not measured.
       errorType,
       taskParameters: {
         story_id: result.storyId,
-        story_title: result.allKeyEvents ? undefined : undefined, // placeholder for downstream typing
+        story_tier: result.storyTier,
         prompt: result.allKeyEvents?.join(' | ') ?? null,
         transcript: result.transcript ?? '',
         word_count: result.wordCount,

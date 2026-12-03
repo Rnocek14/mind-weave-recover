@@ -11,6 +11,7 @@
  */
 
 import React, { useState, useCallback, useRef, useEffect } from 'react';
+import { retellEvidence } from "@/lib/retellEvidence";
 import { useNarrativeRetellGame, NarrativeTrialResult, SectionStatus } from '@/hooks/useNarrativeRetellGame';
 import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
 import { useUtteranceLogger } from '@/hooks/useUtteranceLogger';
@@ -146,14 +147,7 @@ export function NarrativeRetellGame({
     bounds: { floor: 1, ceiling: 10, suggestedStart: tier * 3 },
     enableDifficultyToasts: false,
     enableAutoHints: false,
-    // Retell uses its own implicit cue model (replays/hints). Treat hesitations
-    // and timeout-rate as a soft proxy for cue dependency.
-    getCueDependencyScore: () => {
-      const sig = engagement.getState().signals;
-      const hesitationProxy = Math.min(1, sig.hesitationCount / 4);
-      const timeoutProxy = Math.min(1, sig.timeoutRate);
-      return Math.max(hesitationProxy, timeoutProxy);
-    },
+    getCueDependencyScore: () => engagement.getState().signals.cueDependency,
     onEscalationBlocked: ({ reason, cueDependencyScore, trialsAtLevel }) => {
       console.info('[NarrativeRetell] escalation blocked', {
         reason,
@@ -480,6 +474,7 @@ export function NarrativeRetellGame({
   const handleStartRetelling = useCallback(() => {
     handleStopSpeech();
     setPhase('retelling');
+    supportTelemetryRef.current = {flagEnabled: false, adaptiveLevel: 0, baseline: 0, maxStallReveal: 0, maxResolved: 0, stallCount: 0};
     startTimeRef.current = Date.now();
     retellStartRef.current = Date.now();
     setTypedText('');
@@ -554,6 +549,13 @@ export function NarrativeRetellGame({
     }, 1500);
     return () => clearTimeout(t);
   }, [phase, storyReadComplete, currentIndex, handleStartRetelling]);
+
+  function recordRetellEvidence(coverage: number, skipped: boolean) {
+    const support = supportTelemetryRef.current;
+    const evidence = retellEvidence(coverage, skipped, support.maxResolved, support.stallCount);
+    engagement.recordTrial({ correct: evidence.correct, timeout: skipped, cueLevel: evidence.cueLevel, timestamp: Date.now() });
+    adaptation.recordTrial(evidence);
+  }
 
   const handleDoneRetelling = useCallback(async () => {
     if (hasProcessedRef.current) return;
@@ -637,18 +639,7 @@ export function NarrativeRetellGame({
         };
         setLastResult(result);
         setPhase('scored');
-        // Feed adaptation engine: 60% event coverage = strong retell, drives tier shifts
-        adaptation.recordTrial({
-          correct: result.eventCoverage >= 0.6,
-          reactionTimeMs: result.durationMs,
-        });
-        engagement.recordTrial({
-          correct: result.eventCoverage >= 0.6,
-          reactionTimeMs: result.durationMs,
-          timeout: false,
-          cueLevel: 0,
-          timestamp: Date.now(),
-        });
+        recordRetellEvidence(result.eventCoverage, false);
         onTrialComplete(result);
       }
     }, 150);
@@ -713,18 +704,7 @@ export function NarrativeRetellGame({
       };
       setLastResult(result);
       setPhase('scored');
-      // Skipped retell = unsuccessful trial; engine should ease the next story.
-      adaptation.recordTrial({
-        correct: false,
-        reactionTimeMs: durationMs,
-      });
-      engagement.recordTrial({
-        correct: false,
-        reactionTimeMs: durationMs,
-        timeout: true,
-        cueLevel: 0,
-        timestamp: Date.now(),
-      });
+      recordRetellEvidence(result.eventCoverage, true);
       onTrialComplete(result);
     }
   }, [clearRetellTimers, cancelAutoListen, stopListening, stopRecording, submitRetell, onTrialComplete, currentAttemptId, logFinalAnalysis, resetAttempt, adaptation]);
@@ -1005,6 +985,7 @@ export function NarrativeRetellGame({
               const flagOn = isFeatureEnabled('narrative_visual_fading_v1', false);
               if (!flagOn) {
                 if (activeTier === 1 && stallPromptIndex >= 1) {
+                  supportTelemetryRef.current.maxResolved = 2;
                   return (
                     <div className="rounded-lg border border-dashed border-border/70 bg-muted/30 p-2 animate-in fade-in duration-500">
                       <p className="text-[11px] uppercase tracking-wide text-muted-foreground text-center mb-1">

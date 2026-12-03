@@ -46,6 +46,7 @@ export interface StructureBreakdown {
 
 export interface NarrativeTrialResult {
   storyId: string;
+  storyTier?: number;
   transcript: string;
   /** Key events mentioned */
   eventsFound: number;
@@ -175,7 +176,7 @@ export function useNarrativeRetellGame(roundCount: number = 3, tier: number = 1)
 
     if (!transcript || transcript.trim().length < 3) {
       return {
-        storyId: story.id, transcript: '', eventsFound: 0, eventsTotal: story.keyEvents.length,
+        storyId: story.id, storyTier: story.tier, transcript: '', eventsFound: 0, eventsTotal: story.keyEvents.length,
         eventCoverage: 0, matchedEvents: [], allKeyEvents: story.keyEvents,
         coherenceScore: 0, onTopicScore: 0, durationMs, meanUtteranceLength: 0,
         wordCount: 0, skipped: true,
@@ -199,7 +200,7 @@ export function useNarrativeRetellGame(roundCount: number = 3, tier: number = 1)
     const nextStepHint = generateNextStepHint(structureBreakdown);
 
     const result: NarrativeTrialResult = {
-      storyId: story.id,
+      storyId: story.id, storyTier: story.tier,
       transcript,
       eventsFound: score.conceptsFound,
       eventsTotal: score.conceptsTotal,
