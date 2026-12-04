@@ -6,6 +6,7 @@
  * Each clip card surfaces the data SLPs actually use:
  *   ▶ play · target · transcript · error type · cue used · RT
  */
+import { hasDeliveredCue } from "@/lib/clinical/scoredEvidence";
 import { useMemo, useRef, useState, useCallback, useEffect } from "react";
 import { Play, Pause, Mic } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -63,7 +64,7 @@ function pickClips(trials: TrialData[]): ClipPick[] {
   const incorrect = withAudio.filter((t) => t.is_correct === false);
 
   // Preserve the correct/no-cue pool; rank only measured answer times.
-  const bestPool = correct.filter((t) => !t.cue_type_given);
+  const bestPool = correct.filter((t) => !hasDeliveredCue(t.cue_type_given));
   const best = (bestPool.length ? bestPool : correct)
     .slice()
     .sort((a, b) => (measuredResponseTimeMs(a.response_time_ms) ?? Infinity)
@@ -95,7 +96,7 @@ function pickClips(trials: TrialData[]): ClipPick[] {
   const picks: ClipPick[] = [];
   if (best) picks.push({
     kind: "best", label: "Best response",
-    description: `${best.cue_type_given ? 'Correct' : 'Correct, no cue'}${
+    description: `${hasDeliveredCue(best.cue_type_given) ? 'Correct' : 'Correct, no cue'}${
       measuredResponseTimeMs(best.response_time_ms) === null
         ? '; response time unavailable' : ', fastest measured response'}`,
     trial: best,
@@ -129,7 +130,7 @@ function ClipCard({
   const t = pick.trial;
   const playing = playingId === t.attempt_id;
   const errorChip = t.error_type;
-  const cueChip = t.cue_type_given;
+  const cueChip = hasDeliveredCue(t.cue_type_given) ? t.cue_type_given : null;
   const rt = measuredResponseTimeMs(t.response_time_ms);
 
   return (
@@ -146,6 +147,7 @@ function ClipCard({
         <Button
           size="sm"
           variant={playing ? "secondary" : "default"}
+          aria-label={`${playing ? "Pause" : "Play"} recording for ${t.target_word || "this attempt"}`}
           onClick={() => t.audio_storage_path && onPlay(t.audio_storage_path, t.attempt_id)}
           className="h-8 px-2.5 shrink-0"
         >

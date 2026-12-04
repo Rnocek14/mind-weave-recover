@@ -5,6 +5,7 @@
  * Goal: let clinicians *hear* recovery on the same word over time,
  * not just see metrics.
  */
+import { hasDeliveredCue } from "@/lib/clinical/scoredEvidence";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { Play, Pause, Mic, Calendar, SkipForward } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -301,7 +302,7 @@ export function AcrossTimeView({
                         {a.error_type.replace(/_/g, " ")}
                       </Badge>
                     )}
-                    {a.cue_type_given && (
+                    {hasDeliveredCue(a.cue_type_given) && (
                       <Badge variant="secondary" className="text-[10px] capitalize">
                         cue: {a.cue_type_given}
                       </Badge>

@@ -4,6 +4,7 @@
  *   2. Across last 8 sessions: line of "% trials needing any cue" — the
  *      cue-fade trajectory, the strongest single recovery signal.
  */
+import { hasDeliveredCue, isScoredClinicalEvidence } from "@/lib/clinical/scoredEvidence";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { TrialData } from "@/hooks/useSessionDetail";
@@ -19,23 +20,25 @@ const CUE_LABELS: Array<{ key: string; label: string; color: string }> = [
   { key: "semantic_correct", label: "Correct after semantic",  color: "bg-sky-500" },
   { key: "phonemic_correct", label: "Correct after phonemic",  color: "bg-violet-500" },
   { key: "repetition_correct", label: "Correct after repetition", color: "bg-amber-500" },
+  { key: "other_correct", label: "Correct after other cue", color: "bg-indigo-500" },
   { key: "still_incorrect", label: "Still incorrect",          color: "bg-rose-500" },
 ];
 
 function bucketCueOutcome(t: TrialData): string | null {
+  if (!isScoredClinicalEvidence(t) || t.is_correct == null) return null;
   // No cue given
-  if (!t.cue_type_given) {
+  if (!hasDeliveredCue(t.cue_type_given)) {
     if (t.is_correct === true) return "no_cue_correct";
     if (t.is_correct === false) return "still_incorrect";
     return null;
   }
   // Cue given
   const cueType = (t.cue_type_given || "").toLowerCase();
-  if (t.cue_was_effective || t.is_correct === true) {
+  if (t.is_correct === true) {
     if (cueType.includes("semantic")) return "semantic_correct";
     if (cueType.includes("phonem") || cueType.includes("phonological")) return "phonemic_correct";
     if (cueType.includes("repeat") || cueType.includes("repetition") || cueType.includes("model")) return "repetition_correct";
-    return "semantic_correct"; // fallback
+    return "other_correct";
   }
   return "still_incorrect";
 }
@@ -78,15 +81,15 @@ export function CueResponsePanel({ trials, profileId }: CueResponsePanelProps) {
       const ids = sessions.map((s) => s.id);
       const { data: events } = await supabase
         .from("exercise_events")
-        .select("session_id, cue_type_given")
+        .select("session_id, cue_type_given, task_parameters, engagement_flags")
         .in("session_id", ids);
       const bySess = new Map<string, { total: number; cued: number }>();
       ids.forEach((id) => bySess.set(id, { total: 0, cued: 0 }));
       (events ?? []).forEach((e: any) => {
         const b = bySess.get(e.session_id);
-        if (!b) return;
+        if (!b || !isScoredClinicalEvidence(e)) return;
         b.total += 1;
-        if (e.cue_type_given) b.cued += 1;
+        if (hasDeliveredCue(e.cue_type_given)) b.cued += 1;
       });
       const out = sessions
         .map((s) => {
@@ -156,7 +159,7 @@ export function CueResponsePanel({ trials, profileId }: CueResponsePanelProps) {
           Cue dependency · last {trajectory.length || 0} sessions
         </h4>
         <p className="text-xs text-muted-foreground mb-2">
-          Lower trend = recovering independence.
+          Share of eligible attempts with a recorded cue in each session.
         </p>
         {trajLoading ? (
           <div className="text-xs text-muted-foreground">Loading…</div>
