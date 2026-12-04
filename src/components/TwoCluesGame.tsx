@@ -156,6 +156,7 @@ export function TwoCluesGame({
   const attemptStartTimeRef = useRef<number>(Date.now());
   
   // Cue tracking refs
+  const deliveredCue = useRef<{ type: "semantic" | "phonemic" | "full_word"; level: number } | null>(null);
   const autoCueShownThisTrialRef = useRef(false);
   const showCueRef = useRef(false);
   const showFeedbackRef = useRef(false);
@@ -195,7 +196,7 @@ export function TwoCluesGame({
     roundCount,
     initialEngineLevel: bounds.suggestedStart,
     focusPhonemes,
-    onTrialComplete,
+    onTrialComplete: result => onTrialComplete?.({ ...result, deliveredCue: deliveredCue.current }),
     onGameComplete,
   });
 
@@ -623,6 +624,7 @@ export function TwoCluesGame({
     console.log('[TwoClues] 💡 triggerAutoCue FIRING:', trigger);
 
     const cue = generateTwoCluesCue(1);
+    deliveredCue.current = { type: cue.type, level: 1 };
     setCueLevel(1);
     setCurrentCueText(cue.text);
     setShowCue(true);
@@ -653,6 +655,7 @@ export function TwoCluesGame({
   // Reset cue state on trial change
   // ==========================================================================
   useEffect(() => {
+    deliveredCue.current = null;
     setCueLevel(0);
     setShowCue(false);
     setCurrentCueText('');
@@ -713,6 +716,7 @@ export function TwoCluesGame({
     const newLevel = cueLevel + 1;
     const cue = generateTwoCluesCue(newLevel);
 
+    deliveredCue.current = { type: cue.type, level: newLevel };
     setCueLevel(newLevel);
     setCurrentCueText(cue.text);
     setShowCue(true);

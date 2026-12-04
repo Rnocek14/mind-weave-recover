@@ -146,10 +146,7 @@ export default function CategoryFluencyExercise() {
       else errorType = 'low_fluency';
     }
 
-    // CategoryFluency does not currently surface a sub-prompt scaffold per
-    // round; treat all rounds as `independent` for support until a
-    // sub-prompt feature ships. Keeps support mapping honest.
-    const supportUsed = mapCategoryFluencySupport(false);
+    const supportUsed = mapCategoryFluencySupport(result.cueLevel > 0);
 
     void submitTrial({
       profileId: activeProfile?.id,
@@ -161,7 +158,8 @@ export default function CategoryFluencyExercise() {
       userResponse: Array.isArray(result.words) ? result.words.join(', ') : null,
       isCorrect,
       accuracyScore: isCorrect ? 1 : Math.min(1, result.uniqueWordCount / Math.max(1, rungSpec.minUniqueWords)),
-      cueLevel: 0,
+      cueLevel: result.cueLevel,
+      cueTypeGiven: result.cueLevel > 0 ? 'semantic' : 'none',
       supportUsed,
       latencyMs: result.durationSec * 1000,
       trialMode: 'production',

@@ -24,6 +24,7 @@ export interface TwoCluesTrialResult {
   tier: ScoringResult['tier'];
   score: number;
   reachedAnchor: boolean;
+  deliveredCue?: { type: "semantic" | "phonemic" | "full_word"; level: number } | null;
   semanticSimilarity: number | null;
   reactionTimeMs: number;
   coachResponse?: string;

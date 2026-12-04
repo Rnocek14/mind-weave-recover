@@ -154,7 +154,7 @@ export default function FixSentenceExercise() {
       cueLevel: 0,
       supportUsed: result.support ?? 'open_response',
       latencyMs: result.reactionTimeMs ?? null,
-      trialMode: 'production',
+      trialMode: result.support === 'choice_based' || result.support === 'highlight_plus_choice' ? 'recognition' : 'production',
       validity,
       errorType: result.isCorrect ? undefined : (result.isPartialCredit ? 'incorrect_close' : 'incorrect_fix'),
       taskParameters: buildFixSentenceTaskParameters(result, {

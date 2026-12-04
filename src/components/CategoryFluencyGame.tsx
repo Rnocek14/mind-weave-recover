@@ -129,6 +129,7 @@ function getSuccessThreshold(difficulty: number): number {
 }
 
 export interface CategoryFluencyResult {
+  cueLevel: number;
   category: string;
   words: string[];
   uniqueWordCount: number;
@@ -394,14 +395,14 @@ export function CategoryFluencyGame({
     // Cue level for fluency: examples chip strip is always shown (cueLevel: 1).
     // Each "Show different examples" swap is treated as additional support,
     // capped at cueLevel 3.
-    const fluencyCueLevel = Math.min(3, 1 + exampleSwapCountRef.current);
+    const fluencyCueLevel = exampleChips.length ? Math.min(3, 1 + exampleSwapCountRef.current) : 0;
 
     // Feed adaptive engine
     const prevDiff = currentDifficulty;
     adaptation.recordTrial({
       correct: wasSuccessful,
       reactionTimeMs: Math.round(durationSec * 1000),
-      cueWasShown: true,
+      cueWasShown: fluencyCueLevel > 0,
     });
 
     // Feed engagement monitor for cue dependency / fatigue tracking
@@ -418,6 +419,7 @@ export function CategoryFluencyGame({
     setDifficultyShift(shift);
 
     const result: CategoryFluencyResult = {
+      cueLevel: fluencyCueLevel,
       category: config.category,
       words: validWords,
       uniqueWordCount: validWords.length,
@@ -450,7 +452,7 @@ export function CategoryFluencyGame({
         vg.speakIfVoiceLed(enc.text);
       }
     }
-  }, [config, totalTime, currentDifficulty, results, currentRound, roundCount, onRoundComplete, onGameComplete, adaptation, engagement, stopListening, vg, commitTail]);
+  }, [config, exampleChips.length, totalTime, currentDifficulty, results, currentRound, roundCount, onRoundComplete, onGameComplete, adaptation, engagement, stopListening, vg, commitTail]);
 
   // Handle timer expiry outside of setState updater to avoid progress bar glitch
   useEffect(() => {
