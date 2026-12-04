@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { VoiceEvidenceGrid } from '../VoiceEvidenceGrid';
+import { CueResponsePanel } from '../CueResponsePanel';
 import { AcrossTimeView } from '../AcrossTimeView';
 import type { TrialData } from '@/hooks/useSessionDetail';
 
@@ -40,6 +41,28 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('voice evidence timing provenance', () => {
+  it('shows the same independent answer in the clip and the cue breakdown', async () => {
+    const trials = [
+      trial('apple', { cue_type_given: 'none', response_time_ms: 2000 }),
+      trial('pear', { cue_type_given: 'visual', response_time_ms: 1000 }),
+      trial('noise', { counts_toward_score: false, cue_type_given: 'semantic' }),
+    ];
+    db.rows.sessions = [{ id: 'b', started_at: '2026-10-29' }, { id: 'a', started_at: '2026-10-28' }];
+    db.rows.exercise_events = [
+      { session_id: 'a', cue_type_given: 'none' },
+      { session_id: 'a', cue_type_given: 'semantic', engagement_flags: { counts_toward_score: false } },
+      { session_id: 'b', cue_type_given: 'visual' },
+    ];
+    render(<><VoiceEvidenceGrid trials={trials.slice(0, 2)} /><CueResponsePanel trials={trials} profileId="patient" /></>);
+    const best = screen.getByText('Best response').closest('.rounded-lg') as HTMLElement;
+    expect(within(best).getByRole('button', { name: 'Play recording for apple' })).toBeVisible();
+    expect(screen.getByText('Correct without cue').closest('li')).toHaveTextContent('1 · 50%');
+    expect(screen.getByText('Correct after other cue').closest('li')).toHaveTextContent('1 · 50%');
+    expect(screen.getByText('Correct after semantic').closest('li')).toHaveTextContent('0 · 0%');
+    await screen.findByText(/ · 0%$/, { selector: 'div.justify-between > span' });
+    expect(screen.getByText(/ · 100%$/, { selector: 'div.justify-between > span' })).toBeVisible();
+  });
+
   it('ranks measured response time instead of analysis completion, retaining a measured zero', () => {
     render(<VoiceEvidenceGrid trials={[
       trial('slow-answer-fast-analysis', { latency_ms: 100, response_time_ms: 3000 }),
