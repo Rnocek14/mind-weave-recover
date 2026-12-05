@@ -32,7 +32,6 @@ import { useExerciseMidSessionPivot } from '@/hooks/useExerciseMidSessionPivot';
 import { useRestoredLessonContext } from '@/hooks/useRestoredLessonContext';
 import {
   useTwoCluesProgression,
-  mapTwoCluesSupport,
 } from '@/hooks/useTwoCluesProgression';
 import { resolveEffectiveTwoCluesInitialDifficulty } from '@/lib/progression/twoCluesDifficultyBridge';
 import { Button } from '@/components/ui/button';
@@ -147,16 +146,11 @@ export default function TwoCluesExercise() {
     pivot.recordTrialResult({
       wasCorrect: isCorrect,
       reactionTimeMs: result.reactionTimeMs,
-      cueLevel: result.reachedAnchor ? 1 : 0,
+      cueLevel: result.deliveredCue?.level ?? 0,
     });
 
-    // Lexical axis SupportLevel mapping:
-    //   independent  → produced from the two clues alone (no anchor)
-    //   semantic_cue → anchor word was shown (semantic scaffold)
-    // TwoClues never escalates to phonemic / full-model, so the ladder
-    // stops at semantic_cue.
-    const usedAnchor = !!result.reachedAnchor;
-    const supportUsed = mapTwoCluesSupport(usedAnchor);
+    const cueType = result.deliveredCue?.type ?? 'none';
+    const supportUsed = ({none: 'independent', semantic: 'semantic_cue', phonemic: 'phonemic_cue', full_word: 'carrier_or_full_model'} as const)[cueType];
     const cleanedAnswer = extractAnswerFromTranscript(result.spokenWord);
 
     void submitTrial({
@@ -169,7 +163,8 @@ export default function TwoCluesExercise() {
       userResponse: cleanedAnswer ?? result.spokenWord ?? null,
       isCorrect,
       accuracyScore: typeof result.semanticSimilarity === 'number' ? result.semanticSimilarity : (isCorrect ? 1 : 0),
-      cueLevel: usedAnchor ? 1 : 0,
+      cueLevel: result.deliveredCue?.level ?? 0,
+      cueTypeGiven: cueType,
       supportUsed,
       latencyMs: result.reactionTimeMs ?? null,
       trialMode: 'production',
@@ -187,7 +182,7 @@ export default function TwoCluesExercise() {
         coach_response: result.coachResponse,
         semantic_similarity: result.semanticSimilarity,
         pivot_pending: pivot.hasPending,
-        cue_type_given: adaptation.recommendedCueType !== 'none' ? adaptation.recommendedCueType : 'none',
+        cue_type_given: cueType,
         clinical_level: progression.startingLevel,
         clinical_floor: bridge.clinicalFloor,
         ...adaptationTelemetry,

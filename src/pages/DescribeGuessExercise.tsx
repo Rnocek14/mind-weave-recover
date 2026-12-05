@@ -203,6 +203,7 @@ export default function DescribeGuessExercise() {
       // partial-meaning success.
       accuracyScore: result.wordWin ? 1 : (result.meaningWin ? 0.5 : 0),
       cueLevel,
+      cueTypeGiven,
       supportUsed,
       latencyMs: result.reactionTimeMs ?? null,
       trialMode: 'production',

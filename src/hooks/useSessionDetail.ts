@@ -162,11 +162,12 @@ export function useSessionDetail() {
       try {
         const { data: shadowRows, error: shadowError } = await supabase
           .from("exercise_events")
-          .select("attempt_id, outputs")
+          .select("attempt_id, outputs, task_parameters")
           .eq("session_id", sessionId);
         if (request !== requestRef.current) return;
         if (shadowError) throw shadowError;
         const byAttempt = new Map<string, ShadowEvidence>();
+        const tasks = new Map((shadowRows ?? []).map(row => [row.attempt_id, row.task_parameters]));
         for (const row of shadowRows ?? []) {
           const outputs = row.outputs as { shadow_v2?: ShadowEvidence | null } | null;
           const shadow = outputs?.shadow_v2;
@@ -176,15 +177,16 @@ export function useSessionDetail() {
         }
         rows = rows.map((t) => {
           const s = byAttempt.get(t.attempt_id);
+          const taskParameters = t.taskParameters ?? tasks.get(t.attempt_id);
           return s ? {
-            ...t,
+            ...t, taskParameters,
             axis_scores: s.axis_scores ?? null,
             strategy_used: s.strategy_used ?? null,
             measurement_confidence: s.measurement_confidence ?? null,
             verdict_primary: s.verdict_primary ?? null,
             verdict_reason: s.verdict_reason ?? null,
             shadow_v1_agreement: s.shadow_v1_agreement ?? null,
-          } : t;
+          } : { ...t, taskParameters };
         });
       } catch (shadowErr) {
         if (request !== requestRef.current) return;

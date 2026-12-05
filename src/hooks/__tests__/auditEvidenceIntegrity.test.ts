@@ -99,14 +99,15 @@ describe('audit: session evidence follows the persisted writer contract', () => 
       verdict_primary: 'success', verdict_reason: 'Named independently.',
       shadow_v1_agreement: { v1_correct: true, v2_primary: 'success', agrees: true },
     };
-    const shadowQuery = query(ok([{ attempt_id: 'a', outputs: { shadow_v2: shadow } }]));
+    const shadowQuery = query(ok([{ attempt_id: 'a', task_parameters: { trial_mode: 'recognition' }, outputs: { shadow_v2: shadow } }]));
     backend.from.mockImplementation((table: string) => table === 'utterance_analyses'
       ? query(ok([trial('a')])) : shadowQuery);
     const { result } = renderHook(() => useSessionDetail());
     await act(async () => { await result.current.fetchTrials('session-a'); });
     expect(result.current.trials[0].verdict_primary).toBe('success');
     expect(result.current.trials[0].axis_scores).toEqual(shadow.axis_scores);
-    expect(shadowQuery.select.mock.calls[0][0]).toBe('attempt_id, outputs');
+    expect(shadowQuery.select.mock.calls[0][0]).toBe('attempt_id, outputs, task_parameters');
+    expect(result.current.trials[0].taskParameters.trial_mode).toBe('recognition');
   });
 
   it('never lets an older session request replace a newer session', async () => {

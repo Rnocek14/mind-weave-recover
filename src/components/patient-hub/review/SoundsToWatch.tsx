@@ -4,6 +4,8 @@
  * Hedged: clearly labeled as a hypothesis to confirm clinically.
  * Hidden when fewer than 5 usable incorrect trials exist.
  */
+import { recordedMode } from "./AttemptScores";
+import { isScoredClinicalEvidence } from "@/lib/clinical/scoredEvidence";
 import { Info } from "lucide-react";
 import type { TrialData } from "@/hooks/useSessionDetail";
 import { deriveSoundPatterns } from "@/lib/clinical/deriveSoundPatterns";
@@ -20,7 +22,7 @@ export function SoundsToWatch({ trials }: SoundsToWatchProps) {
   const result = useMemo(
     () =>
       deriveSoundPatterns(
-        trials.map((t) => ({
+        trials.filter(t => isScoredClinicalEvidence(t) && t.is_correct === false && ["scaffolded", "production"].includes(recordedMode(t))).map((t) => ({
           target_word: t.target_word,
           transcript: t.transcript,
           is_correct: t.is_correct,
@@ -35,7 +37,7 @@ export function SoundsToWatch({ trials }: SoundsToWatchProps) {
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-1.5">
-        <h4 className="text-sm font-medium text-foreground">Patterns to investigate</h4>
+        <h4 className="text-sm font-medium text-foreground">Transcript differences to review</h4>
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger asChild>

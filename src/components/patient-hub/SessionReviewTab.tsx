@@ -15,6 +15,7 @@ import { hasDeliveredCue, isScoredClinicalEvidence } from "@/lib/clinical/scored
 import { SessionSummaryStrip } from "./review/SessionSummaryStrip";
 import { VoiceEvidenceGrid } from "./review/VoiceEvidenceGrid";
 import { ErrorPatternBreakdown, categoryOfTrial } from "./review/ErrorPatternBreakdown";
+import { AttemptScores } from "./review/AttemptScores";
 import { SoundsToWatch } from "./review/SoundsToWatch";
 import { CueResponsePanel } from "./review/CueResponsePanel";
 import { SessionNotesPanel } from "./review/SessionNotesPanel";
@@ -276,6 +277,7 @@ function ProfileSessionReview({ profileId, session, attempt, onSessionChange }: 
             title="What happened on each attempt"
             description="Plain-language verdicts with the evidence behind them - word retrieval, communication success, and independence per attempt."
           >
+            <AttemptScores trials={trials} />
             <AxisEvidencePanel trials={trials} />
           </Section>
           <SoundsToWatch trials={trials} />
