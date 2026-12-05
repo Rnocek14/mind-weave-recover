@@ -65,7 +65,8 @@ export const LessonFlow = ({ lesson, clinicalProfile, todayFocus, focusWords }: 
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
-  const { activeProfile } = useProfile();
+  const { activeProfile, loading: profileLoading, refreshProfiles } = useProfile();
+  const patientProfileId = activeProfile?.user_id === user?.id ? activeProfile?.id : undefined;
   const { showPurpose, isVoiceLed } = useCoachingMode();
   const { profile: uiProfile } = useUiProfile();
   const variant = uiProfile.variant;
@@ -373,13 +374,13 @@ export const LessonFlow = ({ lesson, clinicalProfile, todayFocus, focusWords }: 
 
   // Create session when needed — with dedup guard
   useEffect(() => {
-    const needsSession = phase === "exercise" && !sessionId && user && !isCreatingSessionRef.current;
+    const needsSession = phase === "exercise" && !sessionId && user && patientProfileId && !profileLoading && !isCreatingSessionRef.current;
     if (needsSession) {
       console.log('[LessonFlow] Creating session for phase:', phase);
       isCreatingSessionRef.current = true;
       createSession();
     }
-  }, [phase, sessionId, user?.id, activeProfile?.id]);
+  }, [phase, sessionId, user?.id, patientProfileId, profileLoading]);
 
   // Navigate to exercise when phase is exercise AND sessionId is ready
   useEffect(() => {
@@ -395,14 +396,14 @@ export const LessonFlow = ({ lesson, clinicalProfile, todayFocus, focusWords }: 
   }, [phase, currentBlock, sessionId, isOfflineMode]);
 
   const createSession = async (attempt = 0) => {
-    if (!user) return;
+    if (!user || !patientProfileId) return;
     setSessionCreateFailed(false);
 
     const { data, error } = await supabase
       .from("sessions")
       .insert({
         user_id: user.id,
-        profile_id: activeProfile?.id,
+        profile_id: patientProfileId,
         started_at: new Date().toISOString(),
         plan: lesson as any,
         // Stamp mode so analytics/auditors can filter Full Coaching vs standalone games.
@@ -821,6 +822,16 @@ export const LessonFlow = ({ lesson, clinicalProfile, todayFocus, focusWords }: 
         onFinish={handleFinish}
       />
     );
+  }
+
+  if (phase === "exercise" && !sessionId && !isOfflineMode && user && !profileLoading && !patientProfileId) {
+    return <div className="min-h-dvh flex items-center justify-center p-4">
+      <Card className="p-6 space-y-4 text-center">
+        <h2 className="text-xl font-semibold">Your practice profile is unavailable</h2>
+        <Button onClick={() => void refreshProfiles()}>Reload profile</Button>
+        <Button variant="outline" onClick={() => navigate("/today")}>Back to home</Button>
+      </Card>
+    </div>;
   }
 
   // Session creation failed after retries — never leave the user on an infinite
