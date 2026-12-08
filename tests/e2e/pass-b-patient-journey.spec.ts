@@ -25,6 +25,40 @@ test.describe('Pass B — authenticated patient routes (anon session)', () => {
     await expect(anonPage.getByRole('button', { name: 'Home', exact: true })).toBeVisible();
   });
 
+  test('ordinary patients can turn Kids Mode on and off without admin access', async ({ anonPage }) => {
+    await anonPage.goto('/today');
+    await expect(anonPage).toHaveURL(/\/welcome$/);
+    await anonPage.getByRole('button', { name: 'Skip for now', exact: true }).click();
+    await expect(anonPage).toHaveURL(/\/today$/);
+
+    const settings = anonPage.getByRole('button', { name: 'Practice settings' });
+    const kids = anonPage.getByRole('menuitemcheckbox', { name: 'Kids Mode' });
+
+    await settings.click();
+    await expect(kids).toHaveAttribute('aria-checked', 'false');
+    await kids.click();
+    await expect(anonPage.locator('html')).toHaveClass(/\bkids-mode\b/);
+
+    // The actual practice page must expose the kid-specific game.
+    await anonPage.getByRole('button', { name: 'Practice', exact: true }).click();
+    await expect(anonPage).toHaveURL(/\/practice$/);
+    const monster = anonPage.getByRole('button', { name: /Feed the Monster!/ });
+    await expect(monster).toBeVisible();
+
+    // The choice persists on the same device/profile after reloading.
+    await anonPage.reload();
+    await expect(monster).toBeVisible();
+    await settings.click();
+    await expect(kids).toHaveAttribute('aria-checked', 'true');
+    await kids.click();
+    await expect(anonPage.locator('html')).not.toHaveClass(/\bkids-mode\b/);
+    await expect(monster).toHaveCount(0);
+
+    // Dark mode remains available from the same settings menu.
+    await settings.click();
+    await expect(anonPage.getByRole('menuitemcheckbox', { name: 'Dark mode' })).toBeVisible();
+  });
+
   // Patient exercise routes used by the stroke-archetype walkthrough.
   const EXERCISE_ROUTES = [
     '/exercise/photo-naming',

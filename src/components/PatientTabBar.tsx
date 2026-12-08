@@ -4,9 +4,18 @@
  */
 
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Home, Gamepad2, BarChart3, Moon, Sun, LogOut } from 'lucide-react';
+import { Home, Gamepad2, BarChart3, Moon, Sun, LogOut, Settings, Sparkles } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { useAuth } from '@/hooks/useAuth';
+import { useKidsMode } from '@/contexts/KidsModeContext';
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 
 const TABS = [
@@ -20,6 +29,7 @@ export function PatientTabBar() {
   const location = useLocation();
   const { theme, setTheme } = useTheme();
   const { signOut } = useAuth();
+  const { kidsMode, setKidsMode } = useKidsMode();
 
   const handleLogout = async () => {
     await signOut();
@@ -34,7 +44,7 @@ export function PatientTabBar() {
 
   return (
     <>
-      {/* Floating logout — sits above the theme toggle */}
+      {/* Floating logout — sits above practice settings */}
       <button
         type="button"
         onClick={handleLogout}
@@ -44,15 +54,43 @@ export function PatientTabBar() {
         <LogOut className="h-5 w-5" />
       </button>
 
-      {/* Floating theme toggle — sits above the tab bar */}
-      <button
-        type="button"
-        onClick={() => setTheme(isDark ? 'light' : 'dark')}
-        aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-        className="fixed bottom-20 right-4 z-50 h-11 w-11 rounded-full bg-card border border-border shadow-card flex items-center justify-center text-foreground hover:bg-accent/30 active:scale-95 transition-all"
-      >
-        {isDark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
-      </button>
+      {/* Patients use their own navigation, not AppHeader's settings menu. */}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label="Practice settings"
+            className="fixed bottom-20 right-4 z-50 h-11 rounded-full bg-card border border-border shadow-card flex items-center justify-center gap-1.5 px-3 text-foreground hover:bg-accent/30 active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Settings className="h-5 w-5" aria-hidden="true" />
+            <span className="text-sm font-medium">Settings</span>
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" side="top" sideOffset={8} className="w-64 z-[60]">
+          <DropdownMenuLabel>Practice settings</DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuCheckboxItem
+            checked={kidsMode}
+            onCheckedChange={setKidsMode}
+            className="min-h-12 cursor-pointer"
+            aria-label="Kids Mode"
+          >
+            <Sparkles className="mr-2 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              <span className="block font-medium">Kids Mode</span>
+              <span className="block text-xs text-muted-foreground">Playful colors and games</span>
+            </span>
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuCheckboxItem
+            checked={isDark}
+            onCheckedChange={(checked) => setTheme(checked ? 'dark' : 'light')}
+            className="min-h-12 cursor-pointer"
+          >
+            {isDark ? <Sun className="mr-2 h-4 w-4" aria-hidden="true" /> : <Moon className="mr-2 h-4 w-4" aria-hidden="true" />}
+            Dark mode
+          </DropdownMenuCheckboxItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
 
 
       <div className="fixed bottom-0 left-0 right-0 bg-card border-t border-border safe-area-bottom z-40">
