@@ -18,10 +18,9 @@ import { supabase } from '@/integrations/supabase/client';
 import { useCoachingMode, type CoachingMode } from '@/contexts/CoachingModeContext';
 import { useProfile } from '@/hooks/useProfile';
 import { useDailyLesson } from '@/hooks/useDailyLesson';
-import { buildPresetLesson, type LessonPreset } from '@/lib/dailyLessonEngine';
+import { buildPresetLesson } from '@/lib/dailyLessonEngine';
 import { ClinicalProfile } from '@/lib/clinicalProfileMapper';
 import { cn } from '@/lib/utils';
-import { recommendNextSession, type SessionRecommendation } from '@/lib/sessionRecommender';
 import { ClinicianDashboardLink } from '@/components/ClinicianDashboardLink';
 import { useUiProfile } from '@/hooks/useUiProfile';
 import { variantClass, isSimplified, isMinimal } from '@/lib/ui/variantClass';
@@ -111,7 +110,8 @@ export default function Today() {
   const [lastSession, setLastSession] = useState<{ topic: string; wordsProduced: number; date: string } | null>(null);
   const [stats, setStats] = useState<AdherenceStats | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [clinicalProfile, setClinicalProfile] = useState<ClinicalProfile | null>(null);
+  // Use the selected patient's clinical context, not an account-wide query.
+  const clinicalProfile = (activeProfile?.clinical_profile as unknown as ClinicalProfile | null) ?? null;
   const [savedSession, setSavedSession] = useState<{
     currentBlockIndex: number;
     blockCount: number;
@@ -223,23 +223,6 @@ export default function Today() {
     if (!authLoading && !user && !isOfflineMode) navigate('/auth');
   }, [user, authLoading, isOfflineMode, navigate]);
 
-  // Load clinical profile
-  useEffect(() => {
-    if (user?.id) {
-      supabase
-        .from('profiles')
-        .select('clinical_profile')
-        .eq('user_id', user.id)
-        .eq('is_active', true)
-        .maybeSingle()
-        .then(({ data }) => {
-          if (data?.clinical_profile) {
-            setClinicalProfile(data.clinical_profile as unknown as ClinicalProfile);
-          }
-        });
-    }
-  }, [user?.id]);
-
   useEffect(() => {
     // Wait until the profile context has resolved. Running before it does would
     // call the loaders with an undefined profileId, which previously aggregated
@@ -296,50 +279,6 @@ export default function Today() {
       },
     });
   };
-
-  const handleStartRecommended = (recommendation: SessionRecommendation) => {
-    const presetId = recommendation.templateId as LessonPreset;
-    // buildPresetLesson returns null when a preset contains an exercise that is
-    // not on the polished allowlist (expression_focused / comprehension_focused /
-    // low_energy do). Previously that made the primary "Start" button a silent
-    // no-op. Fall back to a known-good lesson so the button ALWAYS starts a session.
-    // Prefer the ADAPTIVE daily lesson over a hardcoded preset when the
-    // recommended template can't build: the adaptive lesson carries domain
-    // weighting, recency rotation, and per-user signals; falling back to the
-    // same static preset served an identical session every time.
-    const recLesson =
-      buildPresetLesson(presetId) ?? activeLesson ?? buildPresetLesson('core_communication');
-    console.log('[Today] handleStartRecommended', { presetId, hasRecLesson: !!recLesson });
-    if (!recLesson) {
-      // Last-resort fallback: run the default daily lesson start path.
-      handleStartSession();
-      return;
-    }
-    sessionStorage.removeItem('lessonFlowState');
-    localStorage.removeItem('lessonFlowState_resume');
-    sessionStorage.setItem('lessonFlowState', JSON.stringify({
-      phase: 'session-preview',
-      currentBlockIndex: 0,
-      sessionId: null,
-      blockCount: recLesson.blocks.length,
-      firstExerciseId: recLesson.blocks[0]?.exerciseId,
-      lesson: recLesson,
-      clinicalProfile,
-      todayFocus: null,
-      savedAt: Date.now(),
-    }));
-    setSavedSession(null);
-    navigate('/lesson', {
-      state: {
-        lesson: recLesson,
-        clinicalProfile,
-        skipDailyCheck: true,
-        autoStart: true,
-        recommendationReason: recommendation.mayaReason,
-      },
-    });
-  };
-
 
   const handleContinueSession = () => {
     if (!savedSession) return;
@@ -523,15 +462,13 @@ export default function Today() {
             </div>
           )}
 
-          {/* Main CTA — uses recommendation when coaching is on */}
+          {/* Always launch the actual profile-aware plan. Coaching mode
+              controls presentation, not the selection of an unrelated preset. */}
           {(() => {
-            const recommendation = mode !== 'off' ? recommendNextSession() : null;
-            const useRecommendation = recommendation && recommendation.confidence !== 'low';
-
             return (
               <div className="space-y-3">
-                {/* Maya's reasoning */}
-                {useRecommendation && !savedSession && (
+                {/* Explain the generated plan, not a static recommendation. */}
+                {mode !== 'off' && todayFocus && !savedSession && (
                   <div className="bg-primary/5 border border-primary/20 rounded-xl p-4 text-left space-y-1.5">
                     <div className="flex items-center gap-2">
                       <MessageCircle className="w-4 h-4 text-primary shrink-0" />
@@ -540,10 +477,10 @@ export default function Today() {
                       </p>
                     </div>
                     <p className="text-sm font-semibold text-foreground">
-                      {recommendation.templateLabel}
+                      Personalized practice
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {recommendation.reason}
+                      Based on your recent practice, support needs and readiness.
                     </p>
                   </div>
                 )}
@@ -551,13 +488,7 @@ export default function Today() {
                 <Button 
                   size="lg" 
                   className="w-full gap-2 text-base py-6" 
-                  onClick={() => {
-                    if (useRecommendation && !savedSession) {
-                      handleStartRecommended(recommendation);
-                    } else {
-                      handleStartSession();
-                    }
-                  }}
+                  onClick={handleStartSession}
                   disabled={!lessonReady}
                   variant={savedSession ? 'outline' : 'default'}
                 >
@@ -571,11 +502,9 @@ export default function Today() {
                       <Sparkles className="w-5 h-5" />
                       {savedSession
                         ? 'Start new session instead'
-                        : useRecommendation
+                        : stats && stats.totalSessions > 0
                           ? `Start session #${sessionNumber}`
-                          : stats && stats.totalSessions > 0
-                            ? `Start session #${sessionNumber}`
-                            : "Start today's practice"}
+                          : "Start today's practice"}
                       <ArrowRight className="w-4 h-4" />
                     </>
                   )}

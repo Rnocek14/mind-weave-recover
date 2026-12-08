@@ -21,6 +21,10 @@ import { useSessionAdaptation } from '@/hooks/useSessionAdaptation';
 import { buildAdaptationTelemetry } from '@/lib/adaptationTelemetry';
 import { useExerciseMidSessionPivot } from '@/hooks/useExerciseMidSessionPivot';
 import { useRestoredLessonContext } from '@/hooks/useRestoredLessonContext';
+import { useDiscoursePracticeProgression } from '@/hooks/useDiscoursePracticeProgression';
+import { practiceTierToEngine } from '@/lib/progression/discoursePracticeProgression';
+import { DiscoursePracticeBadge } from '@/components/DiscoursePracticeBadge';
+import { ExerciseLoading } from '@/components/exercise/ExerciseLoading';
 
 const EXERCISE_SLUG = 'thought_continuation';
 
@@ -38,6 +42,8 @@ export default function ThoughtContinuationExercise() {
   const exerciseCompleteSentRef = useRef(false);
   
   const { activeSessionId, isCreatingSession } = useStandaloneSession(user?.id, providedSessionId, EXERCISE_SLUG);
+
+  const practice = useDiscoursePracticeProgression({ userId: user?.id, profileId: activeProfile?.id, sessionId: activeSessionId, exerciseSlug: 'thought-continuation' });
 
   // Close the session we open (was only ever ended by the stale-session
   // sweeper). Parent-owned lesson sessions are auto-detected and left alone.
@@ -78,16 +84,17 @@ export default function ThoughtContinuationExercise() {
     setGameStarted(true);
   };
 
-  const handleComplete = (summary: {
+  const handleComplete = async (summary: {
     totalPrompts: number;
     promptsSpoken: number;
     avgMomentumScore: number;
     completedThoughts: number;
   }) => {
+    await practice.flush();
     setSessionSummary(summary);
     setGameStarted(false);
     promptsRef.current = summary.promptsSpoken;
-    void completeSession();
+    await completeSession();
 
     // Auto-return to lesson flow
     if (fromLesson && !exerciseCompleteSentRef.current) {
@@ -122,8 +129,8 @@ export default function ThoughtContinuationExercise() {
   }, [fromLesson, navigate]);
 
   const handlePlayAgain = () => {
-    setSessionSummary(null);
-    setGameStarted(true);
+    // A completed session ID cannot be reused for a second progression flush.
+    navigate('/today');
   };
 
   // Not logged in
@@ -142,6 +149,8 @@ export default function ThoughtContinuationExercise() {
     );
   }
 
+  if (!practice.loaded || (gameStarted && (!activeSessionId || isCreatingSession))) return <ExerciseLoading />;
+
   // Show summary after completion
   if (sessionSummary) {
     const percentSpoken = sessionSummary.totalPrompts > 0
@@ -159,6 +168,7 @@ export default function ThoughtContinuationExercise() {
                 </div>
               </div>
               <CardTitle className="text-2xl">Great Session!</CardTitle>
+              <DiscoursePracticeBadge state={practice.state} />
             </CardHeader>
             <CardContent className="space-y-6">
               <div className="grid grid-cols-2 gap-4 text-center">
@@ -190,7 +200,7 @@ export default function ThoughtContinuationExercise() {
                   <>
                     <Button onClick={handlePlayAgain} className="w-full gap-2">
                       <TrendingUp className="w-4 h-4" />
-                      Practice More
+                      Start another session
                     </Button>
                     <Button variant="outline" onClick={() => navigate('/today')} className="w-full">
                       Back to Home
@@ -219,6 +229,7 @@ export default function ThoughtContinuationExercise() {
             <h1 className="text-lg font-semibold">Finish the Thought</h1>
             <div className="w-16" />
           </div>
+          <DiscoursePracticeBadge state={practice.state} />
           {fromLesson && <InlineSessionProgress />}
         </header>
         
@@ -227,6 +238,9 @@ export default function ThoughtContinuationExercise() {
             userId={user.id}
             profileId={activeProfile.id}
             sessionId={activeSessionId}
+            initialLevel={practiceTierToEngine(practice.startingTier, 'thought-continuation')}
+            promptLimit={Number(location.state?.trialLimit) || undefined}
+            onPracticeOutcome={practice.track}
             onComplete={handleComplete}
             onExit={handleExit}
           />

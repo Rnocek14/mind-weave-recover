@@ -17,7 +17,7 @@
  * actually works.
  */
 
-import { useState, useCallback, useMemo, useRef } from 'react';
+import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { DescribeGuessTrial, FeatureType, getDescribeGuessTrials } from '@/data/describeGuessBank';
 import { matchAnswer } from '@/lib/answerMatcher';
 import { extractCandidatePhrases, getSemanticAnalysisText } from '@/lib/describeGuessAnalysis';
@@ -37,6 +37,8 @@ export interface DescribeGuessTrialResult {
   strategyWin: boolean;     // Used 2+ feature types
   communicationWin: boolean; // Produced meaningful speech
   featureTypesUsed: FeatureType[];
+  /** Actual spoken feature count; never count tapped help chips as speech. */
+  spokenFeatureCount?: number;
   guessConfidence: number;
   promptsShown: string[];
   timeToWordRetrievalMs: number | null;
@@ -101,6 +103,12 @@ export function useDescribeGuessGame(options: UseDescribeGuessGameOptions = {}) 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [results, setResults] = useState<DescribeGuessTrialResult[]>([]);
   const [isComplete, setIsComplete] = useState(false);
+  const completedRef = useRef(false);
+  useEffect(() => {
+    if (!isComplete || completedRef.current) return;
+    completedRef.current = true;
+    onGameComplete?.(results);
+  }, [isComplete, results, onGameComplete]);
   const [lastResult, setLastResult] = useState<DescribeGuessTrialResult | null>(null);
   const [currentAttempt, setCurrentAttempt] = useState(1);
   
@@ -392,6 +400,7 @@ export function useDescribeGuessGame(options: UseDescribeGuessGameOptions = {}) 
       strategyWin,
       communicationWin,
       featureTypesUsed: allFeatures,
+      spokenFeatureCount: spokenFeatures.length,
       guessConfidence: guessResult.confidence,
       promptsShown: [...promptsShown],
       timeToWordRetrievalMs: wordRetrievalTimeRef.current,
@@ -414,7 +423,7 @@ export function useDescribeGuessGame(options: UseDescribeGuessGameOptions = {}) 
     });
 
     return result;
-  }, [currentTrial, featureTypesUsed, promptsShown, currentAttempt, detectFeatureKeywords, playSuccess, onTrialComplete]);
+  }, [currentTrial, featureTypesUsed, featureTypesSpoken, promptsShown, currentAttempt, detectFeatureKeywords, playSuccess, onTrialComplete]);
 
   /**
    * Advance to next trial
@@ -423,11 +432,7 @@ export function useDescribeGuessGame(options: UseDescribeGuessGameOptions = {}) 
     const nextIdx = currentIndex + 1;
     if (nextIdx >= trials.length) {
       setIsComplete(true);
-      // Use functional update to get latest results (avoids stale closure)
-      setResults(prev => {
-        onGameComplete?.(prev);
-        return prev;
-      });
+      // Completion effect observes the final result and fires once.
       return;
     }
     setCurrentIndex(nextIdx);
@@ -438,7 +443,7 @@ export function useDescribeGuessGame(options: UseDescribeGuessGameOptions = {}) 
     setPromptsShown([]);
     wordRetrievalTimeRef.current = null;
     roundStartTimeRef.current = Date.now();
-  }, [currentIndex, trials.length, onGameComplete]);
+  }, [currentIndex, trials.length]);
 
   const startRound = useCallback(() => {
     roundStartTimeRef.current = Date.now();

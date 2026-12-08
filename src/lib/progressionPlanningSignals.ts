@@ -17,6 +17,7 @@
  */
 
 import { supabase } from '@/integrations/supabase/client';
+import { isDiscoursePracticeSlug } from '@/lib/progression/discoursePracticeProgression';
 
 export type ProgressionStatus =
   | 'advancing'
@@ -125,7 +126,10 @@ export function buildProgressionPlanningSignals(
     Math.max(0, (r.current_level - 1)) +
     Math.min(1, Math.max(0, (r.progress_pct ?? 0) / 100));
 
-  const maxRelativeProgress = Math.max(...rows.map(relProgress));
+  // Three-band discourse practice tiers are not comparable with eight-rung
+  // clinical ladders. They still receive their own struggle/success boosts.
+  const comparable = rows.filter(row => !isDiscoursePracticeSlug(row.exercise_slug));
+  const maxRelativeProgress = Math.max(0, ...comparable.map(relProgress));
 
   for (const r of rows) {
     const rp = relProgress(r);
@@ -147,7 +151,7 @@ export function buildProgressionPlanningSignals(
       status = 'plateauing';
       reason = `Plateauing at L${r.current_level} (${Math.round(r.progress_pct ?? 0)}%) — vary approach`;
     } else if (
-      maxRelativeProgress - rp >= LAGGING_GAP_LEVELS &&
+      !isDiscoursePracticeSlug(r.exercise_slug) && maxRelativeProgress - rp >= LAGGING_GAP_LEVELS &&
       successSessions < 3
     ) {
       status = 'lagging';

@@ -54,6 +54,8 @@ export interface ScoreInput {
   durationMs?: number | null;
   scaffoldUsed?: boolean;
   turnNumber?: number;
+  /** Actual content bank tier, for practice progression audit only. */
+  contentTier?: number;
 }
 
 export const SURRENDER_RE =

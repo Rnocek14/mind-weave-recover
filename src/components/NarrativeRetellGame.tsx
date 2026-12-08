@@ -806,7 +806,7 @@ export function NarrativeRetellGame({
 
       <Progress value={((currentIndex) / totalStories) * 100} className="h-2" />
 
-      <h2 className="text-lg font-bold flex items-center gap-2">
+      <h2 data-testid="retell-practice-item" data-content-tier={currentStory.tier} data-stimulus-id={currentStory.id} className="text-lg font-bold flex items-center gap-2">
         📂 {currentStory.title}
       </h2>
 

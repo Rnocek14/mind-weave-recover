@@ -59,6 +59,7 @@ import {
   determineFeedbackTypes 
 } from '@/types/thoughtContinuation';
 import type { FlowMetrics, MomentumComponents } from '@/types/thoughtContinuation';
+import { thoughtPracticeOutcome, type DiscoursePracticeOutcome } from '@/lib/progression/discoursePracticeProgression';
 
 // =============================================================================
 // Configuration
@@ -85,6 +86,9 @@ interface ThoughtContinuationGameProps {
   userId: string;
   profileId: string;
   sessionId: string | null;
+  initialLevel?: number;
+  promptLimit?: number;
+  onPracticeOutcome?: (outcome: DiscoursePracticeOutcome | null, persisted: boolean) => void;
   onComplete?: (summary: {
     totalPrompts: number;
     promptsSpoken: number;
@@ -102,6 +106,9 @@ export function ThoughtContinuationGame({
   userId,
   profileId,
   sessionId,
+  initialLevel = 2,
+  promptLimit = PROMPTS_PER_SESSION,
+  onPracticeOutcome,
   onComplete,
   onExit,
 }: ThoughtContinuationGameProps) {
@@ -135,6 +142,10 @@ export function ThoughtContinuationGame({
 
   // Refs
   const silenceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const nextPromptRef = useRef<() => void>(() => {});
+  const advancedPromptRef = useRef(-1);
+  useEffect(() => () => { if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current); }, []);
   const speechStartTimeRef = useRef<number | null>(null);
   const latencyStartRef = useRef<number | null>(null);
   const latencyToFirstWordRef = useRef<number | null>(null);
@@ -178,7 +189,7 @@ export function ThoughtContinuationGame({
   // Discourse Adaptation Bridge — mirrors the trial-based games' visible
   // up/down/hold cues based on conversational signals.
   const adaptation = useDiscourseAdaptation({
-    initialLevel: 2,
+    initialLevel,
     sessionId,
     exerciseSlug: 'thought_continuation',
   });
@@ -197,6 +208,7 @@ export function ThoughtContinuationGame({
   const scorer = useDiscourseSignalScorer({
     sessionId,
     exerciseSlug: 'thought_continuation',
+    awaitPersistence: !!onPracticeOutcome,
   });
 
   
@@ -710,6 +722,7 @@ export function ThoughtContinuationGame({
         scaffoldUsed: narrowingLevel > 0,
         taskGoal: `Finish the thought (${currentPrompt.intentType}, theme: ${currentPrompt.theme})`,
         turnNumber: promptCount,
+        contentTier: currentPrompt.difficultyTier,
       },
       recordTurnWithCapture,
     );
@@ -807,14 +820,18 @@ export function ThoughtContinuationGame({
         startListening();
       }, 3500);
     } else {
-      // Auto-advance after showing positive feedback
-      setTimeout(() => {
-        moveToNextPrompt();
-      }, 2000);
+      // One accepted, persisted semantic outcome per prompt; retries and
+      // the word-count fallback cannot earn long-term promotion.
+      onPracticeOutcome?.(thoughtPracticeOutcome({
+        promptId: currentPrompt.id, tier: currentPrompt.difficultyTier,
+        didSpeak, complete: completionResult.isComplete, narrowingLevel, signal,
+      }), scoreResult?.persisted === true);
+      // The latest callback carries the completed result and latest difficulty.
+      advanceTimerRef.current = setTimeout(() => nextPromptRef.current(), 2000);
     }
 
 
-  }, [currentPrompt, transcript, narrowingLevel, sessionHistory, logFinalAnalysis, logCurrentOutcome, stopListening, stopRecording, uploadRecording, sessionId, userId, promptCount, scorer, adaptation, awaitMicSafe, startListening, clearAnswerState]);
+  }, [currentPrompt, transcript, narrowingLevel, sessionHistory, logFinalAnalysis, logCurrentOutcome, stopListening, stopRecording, uploadRecording, sessionId, userId, promptCount, scorer, adaptation, awaitMicSafe, startListening, clearAnswerState, onPracticeOutcome]);
 
   // Keep the ref pointing at the latest processUtterance for the auto-advance
   // effect (which is declared above this callback to avoid hoisting issues).
@@ -833,6 +850,9 @@ export function ThoughtContinuationGame({
   // ---------------------------------------------------------------------------
   
   const moveToNextPrompt = useCallback(() => {
+    if (advancedPromptRef.current === promptCount) return;
+    advancedPromptRef.current = promptCount;
+    if (advanceTimerRef.current) { clearTimeout(advanceTimerRef.current); advanceTimerRef.current = null; }
     resetAttempt();
 
     // CRITICAL: kill any in-flight TTS (old example carryover) and clear the
@@ -842,7 +862,7 @@ export function ThoughtContinuationGame({
     vg.interrupt?.();
     voiceController.clearSpokenHistory();
 
-    if (promptCount >= PROMPTS_PER_SESSION) {
+    if (promptCount >= promptLimit) {
       // Session complete
       const avgMomentum = sessionResults.length > 0
         ? sessionResults.reduce((sum, r) => sum + r.momentumScore, 0) / sessionResults.length
@@ -870,7 +890,8 @@ export function ThoughtContinuationGame({
 
     // Select next prompt (will be triggered by useEffect)
     selectAndSetNextPrompt();
-  }, [promptCount, sessionResults, resetAttempt, onComplete, selectAndSetNextPrompt, stopTTS, vg, clearAnswerState]);
+  }, [promptCount, promptLimit, sessionResults, resetAttempt, onComplete, selectAndSetNextPrompt, stopTTS, vg, clearAnswerState]);
+  useEffect(() => { nextPromptRef.current = moveToNextPrompt; }, [moveToNextPrompt]);
 
   const handleSkipPrompt = useCallback(async () => {
     // Stop mic + recording to prevent leaks
@@ -964,7 +985,7 @@ export function ThoughtContinuationGame({
       )}
       {/* Progress indicator */}
       <div className="flex items-center justify-between text-sm text-muted-foreground">
-        <span>{promptCount} of {PROMPTS_PER_SESSION}</span>
+        <span>{promptCount} of {promptLimit}</span>
         <div className="flex items-center gap-2">
           <LevelBadge
             descriptor={describeLevel(tierToLevel(adaptation.level, { min: 1, max: 5 }))}
@@ -1018,7 +1039,7 @@ export function ThoughtContinuationGame({
           )}
           {/* Prompt text */}
           <div className="text-center">
-            <p className="text-xl md:text-2xl font-medium text-foreground leading-relaxed">
+            <p data-testid="thought-practice-item" data-content-tier={currentPrompt.difficultyTier} data-stimulus-id={currentPrompt.id} className="text-xl md:text-2xl font-medium text-foreground leading-relaxed">
               {currentPrompt.promptText}
             </p>
           </div>

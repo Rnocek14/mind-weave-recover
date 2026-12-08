@@ -94,12 +94,13 @@ export function useTrialSubmission(opts: Options) {
   });
 
   const trialCountRef = useRef(0);
+  const pendingTrials = useRef(new Set<Promise<UnifiedTrialSummary>>());
 
   /**
    * One trial in. Fans out to all subsystems. Returns a routing summary so
    * call sites can prove (in dev) that every layer received the trial.
    */
-  const submitTrial = useCallback(
+  const routeTrial = useCallback(
     async (input: UnifiedTrialInput): Promise<UnifiedTrialSummary> => {
       trialCountRef.current += 1;
       const summary: UnifiedTrialSummary = {
@@ -260,8 +261,18 @@ export function useTrialSubmission(opts: Options) {
     [canonicalSlug, debug, logAdaptationTrial, logExerciseEvent, opts.progression]
   );
 
+  // Track every accepted submission immediately, including the last answer
+  // on pages that deliberately call submitTrial without awaiting it.
+  const submitTrial = useCallback((input: UnifiedTrialInput): Promise<UnifiedTrialSummary> => {
+    const pending = routeTrial(input);
+    pendingTrials.current.add(pending);
+    const remove = () => { pendingTrials.current.delete(pending); };
+    void pending.then(remove, remove);
+    return pending;
+  }, [routeTrial]);
+
   /**
-   * Flush all session-end work atomically:
+   * Flush session-end work only after submitted trials have finished routing:
    *   • progression.flushAtSessionEnd  (per-game level/progress upsert)
    *   • flushMasteryShadow             (longitudinal user_skill_mastery upsert)
    *   • drain any queued adaptation rows
@@ -271,6 +282,11 @@ export function useTrialSubmission(opts: Options) {
     let progressionSnapshot: { level: number; progressPct: number } | null = null;
     let recapSnapshot: CommitSessionResult['progressionSnapshot'] = null;
     let masteryFlushed = false;
+
+    // Do not flush the progression buffer before the last raw event has
+    // persisted and its eligible evidence has been added to that buffer.
+    // Failed raw writes remain excluded by the existing validity gate.
+    await Promise.allSettled(Array.from(pendingTrials.current));
 
     try {
       await flushAdaptation();

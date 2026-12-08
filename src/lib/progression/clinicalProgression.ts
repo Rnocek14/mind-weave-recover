@@ -255,7 +255,15 @@ export function applySessionToState(
   prev: ClinicalProgressionState,
   input: SessionRollupInput
 ): ClinicalProgressionState {
-  const struggleCount = input.trials.filter(isStruggleTrial).length;
+  // A correct, unhinted recognition response is independent evidence in
+  // these receptive games (see receptiveTrialCredit). It is not expressive
+  // naming with heavy help and must not lower the next session's floor.
+  const receptiveGame = ['meaning-match', 'detective-mind', 'phonological-awareness']
+    .includes(prev.exerciseSlug.replace(/_/g, '-'));
+  const struggleCount = input.trials.filter(trial =>
+    !(receptiveGame && trial.correct && trial.support === 'recognition_only') &&
+    isStruggleTrial(trial),
+  ).length;
   const wasStruggleSession =
     input.trials.length > 0 && struggleCount / input.trials.length >= 0.5;
 
@@ -382,6 +390,8 @@ export async function loadProgressionState(params: {
   userId: string;
   profileId: string;
   exerciseSlug: string;
+  /** Fail closed for callers that must never overwrite an unread saved level. */
+  strict?: boolean;
 }): Promise<ClinicalProgressionState> {
   // Must NEVER throw: 13 exercise pages gate their render on this resolving.
   // A thrown network error (as opposed to a returned query error) would leave
@@ -395,12 +405,17 @@ export async function loadProgressionState(params: {
       .maybeSingle();
 
     if (error) {
+      if (params.strict) throw new Error(error.message);
       console.warn('[clinicalProgression] load failed:', error.message);
       return defaultProgressionState(params);
     }
     if (!data) return defaultProgressionState(params);
+    if (params.strict && (data.user_id !== params.userId || data.profile_id !== params.profileId)) {
+      throw new Error('Progression read did not match patient identity');
+    }
     return fromRow(data as DbRow);
   } catch (e) {
+    if (params.strict) throw e;
     console.warn('[clinicalProgression] load threw (network?):', e);
     return defaultProgressionState(params);
   }

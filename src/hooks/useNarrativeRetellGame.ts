@@ -27,10 +27,12 @@ function buildStories(tier: number, count: number, excludeIds: Set<string>): Nar
   const adjacent = NARRATIVE_STORIES.filter(
     (s) => s.tier !== t && s.tier >= lo && s.tier <= hi && !excludeIds.has(s.id),
   );
-  const pool = [...shuffleArray(exact), ...shuffleArray(adjacent)];
-  // Cross-session recency: 11-15 stories/tier at 3/session repeats within
-  // the week otherwise. Soft: stale stories fall to the back of the order.
-  const picked = orderFreshFirst('narrative_retell', pool, { tier: t }).slice(0, count);
+  // Rotate within the selected tier before considering adjacent content.
+  // Recency must not demote a patient to an easier tier.
+  const picked = [
+    ...orderFreshFirst('narrative_retell', shuffleArray(exact), { tier: t }),
+    ...orderFreshFirst('narrative_retell', shuffleArray(adjacent), { tier: t }),
+  ].slice(0, count);
   markManyUsed('narrative_retell', picked.map(s => s.id), { tier: t, lookback: 8 });
   return picked;
 }
