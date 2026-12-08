@@ -1000,8 +1000,8 @@ const PHOTO_ID_REMAP: Record<string, string> = {
  */
 /**
  * Map an engine difficulty (1..10) to the DescribeGuess content tier (1..3).
- * Until L4-L10 content lands, the bank only has 3 tiers; this collapse is
- * explicit and centralized so callers can pass either a tier or an engine level.
+ * The bank has three tiers; callers pass engine difficulty, never a
+ * pre-collapsed tier (2 and 3 are still tier 1 on this scale).
  */
 function toDescribeGuessTier(d: number): 1 | 2 | 3 {
   if (!Number.isFinite(d)) return 2;
@@ -1045,7 +1045,7 @@ export function markDescribeGuessTrialsShown(ids: string[]) {
 }
 
 export function getDescribeGuessTrials(options?: {
-  /** Tier 1..3 OR engine level 1..10. Both accepted; engine levels collapse to a tier. */
+  /** Engine difficulty 1..10. The selector collapses it to a bank tier. */
   difficulty?: number;
   count?: number;
 }): DescribeGuessTrial[] {
@@ -1112,7 +1112,14 @@ export function getDescribeGuessTrials(options?: {
   shuffle(fresh);
   shuffle(recent);
 
-  trials = [...fresh, ...recent];
+  // Recency must not prefer an easier neighboring item over an exact-tier
+  // item. This matters during mid-session repooling with an oversized request.
+  const targetTier = options?.difficulty == null ? null : toDescribeGuessTier(options.difficulty);
+  const ordered = [...fresh, ...recent];
+  trials = targetTier == null ? ordered : [
+    ...ordered.filter(t => t.difficulty === targetTier),
+    ...ordered.filter(t => t.difficulty !== targetTier),
+  ];
 
   if (options?.count) {
     trials = trials.slice(0, options.count);

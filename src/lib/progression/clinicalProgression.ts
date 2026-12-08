@@ -390,6 +390,8 @@ export async function loadProgressionState(params: {
   userId: string;
   profileId: string;
   exerciseSlug: string;
+  /** Fail closed for callers that must never overwrite an unread saved level. */
+  strict?: boolean;
 }): Promise<ClinicalProgressionState> {
   // Must NEVER throw: 13 exercise pages gate their render on this resolving.
   // A thrown network error (as opposed to a returned query error) would leave
@@ -403,12 +405,17 @@ export async function loadProgressionState(params: {
       .maybeSingle();
 
     if (error) {
+      if (params.strict) throw new Error(error.message);
       console.warn('[clinicalProgression] load failed:', error.message);
       return defaultProgressionState(params);
     }
     if (!data) return defaultProgressionState(params);
+    if (params.strict && (data.user_id !== params.userId || data.profile_id !== params.profileId)) {
+      throw new Error('Progression read did not match patient identity');
+    }
     return fromRow(data as DbRow);
   } catch (e) {
+    if (params.strict) throw e;
     console.warn('[clinicalProgression] load threw (network?):', e);
     return defaultProgressionState(params);
   }

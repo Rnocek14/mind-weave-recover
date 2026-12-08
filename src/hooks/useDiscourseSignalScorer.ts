@@ -26,15 +26,18 @@ interface UseDiscourseSignalScorerOptions {
   exerciseSlug: string;
   /** Disable DB logging (defaults to true). */
   logToDatabase?: boolean;
+  /** Opt in only when saved raw evidence must precede practice progression. */
+  awaitPersistence?: boolean;
 }
 
 export interface ScoreAndRecordResult {
   signal: ClinicalSignal;
   decision: DiscourseAdaptationDecision | null;
+  persisted?: boolean;
 }
 
 export function useDiscourseSignalScorer(opts: UseDiscourseSignalScorerOptions) {
-  const { sessionId, exerciseSlug, logToDatabase = true } = opts;
+  const { sessionId, exerciseSlug, logToDatabase = true, awaitPersistence = false } = opts;
   const turnIndexRef = useRef(0);
 
   const log = useCallback(
@@ -42,19 +45,20 @@ export function useDiscourseSignalScorer(opts: UseDiscourseSignalScorerOptions) 
       input: ScoreInput,
       signal: ClinicalSignal,
     ) => {
-      if (!logToDatabase || !sessionId) return;
+      if (!logToDatabase || !sessionId) return false;
       try {
         const isCorrect = signal.successScore >= 0.5;
         const resolvedErrorType: string = isCorrect
           ? 'correct'
           : (signal.errorType?.trim() || 'incorrect_unspecified');
 
-        await supabase.from("exercise_events").insert({
+        const { error } = await supabase.from("exercise_events").insert({
           session_id: sessionId,
           exercise_slug: normalizeExerciseSlug(exerciseSlug),
           round: input.turnNumber ?? turnIndexRef.current,
           score: Math.round(signal.successScore * 100),
           reaction_time_ms: input.latencyToFirstWordMs ?? null,
+          ...(input.contentTier != null ? { task_parameters: { content_tier: input.contentTier, practice_evidence_version: 1 } } : {}),
           error_type: resolvedErrorType,
           inputs: {
             prompt: input.promptText,
@@ -88,9 +92,12 @@ export function useDiscourseSignalScorer(opts: UseDiscourseSignalScorerOptions) 
             scorer_source: signal.source,
           },
         });
+        if (error) { console.warn("[discourseScorer] event write failed:", error.message); return false; }
+        return true;
       } catch (err) {
         // Logging is best-effort and must never block the user.
         console.warn("[discourseScorer] failed to log event:", err);
+        return false;
       }
     },
     [exerciseSlug, sessionId, logToDatabase],
@@ -120,12 +127,13 @@ export function useDiscourseSignalScorer(opts: UseDiscourseSignalScorerOptions) 
 
       const decision = recordTurn(bridgeSignals);
 
-      // Fire-and-forget DB log. Don't await — keep flow snappy.
-      void log({ ...input, turnNumber }, signal);
-
+      const write = log({ ...input, turnNumber }, signal);
+      if (awaitPersistence) return { signal, decision, persisted: await write };
+      // Other discourse games retain their existing non-blocking behavior.
+      void write;
       return { signal, decision };
     },
-    [log],
+    [log, awaitPersistence],
   );
 
   const reset = useCallback(() => {

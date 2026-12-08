@@ -12,6 +12,9 @@ import { useSessionLifecycle } from '@/hooks/useSessionLifecycle';
 import { useProfile } from '@/hooks/useProfile';
 import { useAuth } from '@/hooks/useAuth';
 import { useExerciseTelemetry } from '@/hooks/useExerciseTelemetry';
+import { useDiscoursePracticeProgression } from '@/hooks/useDiscoursePracticeProgression';
+import { retellPracticeOutcome } from '@/lib/progression/discoursePracticeProgression';
+import { DiscoursePracticeBadge } from '@/components/DiscoursePracticeBadge';
 import { useSessionStallWatchdog } from '@/hooks/useSessionStallWatchdog';
 import { useSessionAdaptation } from '@/hooks/useSessionAdaptation';
 import { buildAdaptationTelemetry } from '@/lib/adaptationTelemetry';
@@ -75,6 +78,8 @@ export default function NarrativeRetellExercise() {
 
   const { activeSessionId, isCreatingSession } = useStandaloneSession(user?.id, providedSessionId, EXERCISE_SLUG);
 
+  const practice = useDiscoursePracticeProgression({ userId: user?.id, profileId: activeProfile?.id, sessionId: activeSessionId, exerciseSlug: 'narrative-retell' });
+
   const getSessionStats = useCallback(() => ({
     score: scoreRef.current, totalTrials: trialsRef.current, startTime: startTimeRef.current,
   }), []);
@@ -110,13 +115,14 @@ export default function NarrativeRetellExercise() {
       else errorType = 'low_event_coverage';
     }
 
-    logTrial({
+    const persisted = logTrial({
       correct: isCorrect,
       // Retell duration includes the response itself. Speech onset was not measured.
       errorType,
       taskParameters: {
         story_id: result.storyId,
         story_tier: result.storyTier,
+        saved_practice_level: practice.tier, practice_evidence_version: 1,
         prompt: result.allKeyEvents?.join(' | ') ?? null,
         transcript: result.transcript ?? '',
         word_count: result.wordCount,
@@ -148,7 +154,8 @@ export default function NarrativeRetellExercise() {
         depth: result.depthTelemetry,
       },
     });
-  }, [activeSessionId, isOfflineMode, logTrial, trialLimit, adaptationTelemetry]);
+    practice.track(retellPracticeOutcome(result, adaptation.recommendedCueType !== 'none'), persisted);
+  }, [activeSessionId, isOfflineMode, logTrial, trialLimit, adaptationTelemetry, practice.track, practice.tier, adaptation.recommendedCueType]);
 
   const resumeLessonFlow = useCallback(() => {
     if (hasAdvancedLessonRef.current) return;
@@ -164,7 +171,8 @@ export default function NarrativeRetellExercise() {
     return () => { if (completionTimeoutRef.current) clearTimeout(completionTimeoutRef.current); };
   }, []);
 
-  const handleGameComplete = useCallback((results: NarrativeTrialResult[]) => {
+  const handleGameComplete = useCallback(async (results: NarrativeTrialResult[]) => {
+    await practice.flush();
     setCompleted(true);
     completeSession();
 
@@ -183,7 +191,7 @@ export default function NarrativeRetellExercise() {
     if (fromLesson) {
       completionTimeoutRef.current = setTimeout(() => resumeLessonFlow(), 400);
     }
-  }, [fromLesson, completeSession, resumeLessonFlow, blockIndex]);
+  }, [fromLesson, completeSession, resumeLessonFlow, blockIndex, practice.flush]);
 
   const handleBack = useCallback(() => navigate(fromLesson ? returnTo : '/dashboard'), [navigate, fromLesson]);
   const handleContinue = useCallback(() => {
@@ -194,7 +202,7 @@ export default function NarrativeRetellExercise() {
     }
   }, [fromLesson, navigate, resumeLessonFlow]);
 
-  if (!isOfflineMode && (isCreatingSession || !activeSessionId)) {
+  if (!isOfflineMode && (isCreatingSession || !activeSessionId || !practice.loaded)) {
     return <ExerciseLoading />;
   }
 
@@ -206,6 +214,7 @@ export default function NarrativeRetellExercise() {
           <h1 className="text-lg font-semibold">📖 Narrative Retell</h1>
           <Button variant="ghost" size="sm" onClick={() => navigate('/today')}><Home className="h-4 w-4" /></Button>
         </div>
+        <DiscoursePracticeBadge state={practice.state} />
         {fromLesson && <InlineSessionProgress />}
       </header>
       <main className="container px-4 py-2 flex-1 flex flex-col overflow-y-auto pb-16">
@@ -219,7 +228,7 @@ export default function NarrativeRetellExercise() {
             {!fromLesson && <Button onClick={handleContinue} size="lg">Continue</Button>}
           </div>
         ) : (
-          <NarrativeRetellGame userId={user?.id} sessionId={activeSessionId} onTrialComplete={handleTrialComplete} onGameComplete={handleGameComplete} roundCount={trialLimit} tier={adaptation.difficultyTier} recommendedCueType={adaptation.recommendedCueType !== 'none' ? adaptation.recommendedCueType as any : undefined} />
+          <NarrativeRetellGame userId={user?.id} sessionId={activeSessionId} onTrialComplete={handleTrialComplete} onGameComplete={handleGameComplete} roundCount={trialLimit} tier={practice.startingTier} recommendedCueType={adaptation.recommendedCueType !== 'none' ? adaptation.recommendedCueType as any : undefined} />
         )}
       </main>
       {fromLesson && <SessionSidePanel />}

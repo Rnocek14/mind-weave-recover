@@ -29,6 +29,9 @@ import { useSessionLifecycle } from '@/hooks/useSessionLifecycle';
 import { useProfile } from '@/hooks/useProfile';
 import { useAuth } from '@/hooks/useAuth';
 import { useTrialSubmission } from '@/hooks/useTrialSubmission';
+import { useDiscoursePracticeProgression } from '@/hooks/useDiscoursePracticeProgression';
+import { describePracticeOutcome, practiceTierToEngine } from '@/lib/progression/discoursePracticeProgression';
+import { DiscoursePracticeBadge } from '@/components/DiscoursePracticeBadge';
 import { useSessionAdaptation } from '@/hooks/useSessionAdaptation';
 import { buildAdaptationTelemetry } from '@/lib/adaptationTelemetry';
 import { useExerciseMidSessionPivot } from '@/hooks/useExerciseMidSessionPivot';
@@ -118,6 +121,8 @@ export default function DescribeGuessExercise() {
     EXERCISE_SLUG
   );
 
+  const practice = useDiscoursePracticeProgression({ userId: user?.id, profileId: activeProfile?.id, sessionId: activeSessionId, exerciseSlug: 'describe-guess' });
+
   const getSessionStats = useCallback(() => ({
     score: scoreRef.current,
     totalTrials: trialsRef.current,
@@ -189,7 +194,7 @@ export default function DescribeGuessExercise() {
     const { cueLevel, cueTypeGiven } = deriveCueTelemetry(promptCount, isCorrect);
     const supportUsed = cueLevelToLexicalSupport(cueLevel);
 
-    void submitTrial({
+    const persisted = submitTrial({
       profileId: activeProfile?.id,
       sessionId: activeSessionId,
       gameId: EXERCISE_SLUG,
@@ -218,14 +223,18 @@ export default function DescribeGuessExercise() {
         time_to_word_retrieval_ms: result.timeToWordRetrievalMs,
         self_corrected: result.selfCorrected, difficulty: result.difficulty,
         pivot_pending: pivot.hasPending, ...adaptationTelemetry,
+        saved_practice_level: practice.tier, practice_evidence_version: 1,
+        spoken_feature_count: result.spokenFeatureCount ?? null,
       },
     });
+    practice.track(describePracticeOutcome(result), persisted.then(r => r.routed.exerciseEvents));
     if (pivot.shouldStepDown) { console.log('[DescribeGuess] Pivot: step down', pivot.pivotReason); pivot.acknowledge(); }
-  }, [activeSessionId, activeProfile?.id, submitTrial, adaptation.difficultyTier, adaptationTelemetry, pivot]);
+  }, [activeSessionId, activeProfile?.id, submitTrial, adaptation.difficultyTier, adaptationTelemetry, pivot, practice.track, practice.tier]);
 
   const handleGameComplete = useCallback(async (results: DescribeGuessTrialResult[]) => {
     // Unified commit: drains adaptation log buffer + flushes mastery shadow.
     await commitSession();
+    await practice.flush();
     setCompleted(true);
     completeSession();
 
@@ -234,7 +243,7 @@ export default function DescribeGuessExercise() {
         resumeLessonFlow(results);
       }, 400);
     }
-  }, [fromLesson, completeSession, commitSession, resumeLessonFlow]);
+  }, [fromLesson, completeSession, commitSession, resumeLessonFlow, practice.flush]);
 
 
   const handleBack = useCallback(() => {
@@ -249,7 +258,7 @@ export default function DescribeGuessExercise() {
     }
   }, [fromLesson, navigate, resumeLessonFlow]);
 
-  const isReady = !isCreatingSession && !!activeSessionId;
+  const isReady = !isCreatingSession && !!activeSessionId && practice.loaded;
 
   if (!isReady) {
     return <ExerciseLoading />;
@@ -267,6 +276,7 @@ export default function DescribeGuessExercise() {
             <Home className="h-4 w-4" />
           </Button>
         </div>
+        <DiscoursePracticeBadge state={practice.state} />
         {fromLesson && <InlineSessionProgress />}
       </header>
 
@@ -285,6 +295,7 @@ export default function DescribeGuessExercise() {
             onTrialComplete={handleTrialComplete}
             onGameComplete={handleGameComplete}
             trialCount={trialCount}
+            initialDifficulty={practiceTierToEngine(practice.startingTier, 'describe-guess')}
             sessionId={activeSessionId}
             userId={user?.id}
             profileId={activeProfile?.id}

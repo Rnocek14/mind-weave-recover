@@ -77,6 +77,7 @@ interface DescribeGuessGameProps {
   onTrialComplete?: (result: DescribeGuessTrialResult) => void;
   onGameComplete?: (results: DescribeGuessTrialResult[]) => void;
   trialCount?: number;
+  initialDifficulty?: number;
   sessionId?: string | null;
   userId?: string;
   profileId?: string;
@@ -86,6 +87,7 @@ export function DescribeGuessGame({
   onTrialComplete,
   onGameComplete,
   trialCount = 8,
+  initialDifficulty = 1,
   sessionId,
   userId,
   profileId,
@@ -193,7 +195,8 @@ export function DescribeGuessGame({
   const hasSpokenIntroRef = useRef(false);
   const stallTimerVgRef = useRef<NodeJS.Timeout | null>(null);
 
-  const bounds = getCapabilityDifficultyBounds('describe_guess', null);
+  const defaultBounds = getCapabilityDifficultyBounds('describe_guess', null);
+  const bounds = { ...defaultBounds, suggestedStart: Math.min(defaultBounds.ceiling, Math.max(defaultBounds.floor, initialDifficulty)) };
 
   const { direction: shiftDirection, reason: shiftReason, signal: signalShift } = useAdaptationShift();
 
@@ -228,9 +231,8 @@ export function DescribeGuessGame({
     onDifficultyChange: (newLvl, reason, dir) => {
       const narration = narrateAdaptation({ direction: dir, reasonKind: classifyReason(reason) });
       signalShift(dir, narration || reason);
-      // Repool upcoming trials at the new tier
-      const tier = Math.min(3, Math.max(1, Math.ceil(newLvl / 3.5)));
-      setActiveDifficultyRef.current?.(tier);
+      // The bank accepts ENGINE difficulty and performs the tier collapse.
+      setActiveDifficultyRef.current?.(newLvl);
       if (import.meta.env.DEV) {
         console.log(`[DescribeGuess] L${prevLevelLogRef.current} → L${newLvl}, reason: ${reason}`);
         prevLevelLogRef.current = newLvl;
@@ -258,7 +260,7 @@ export function DescribeGuessGame({
 
   const game = useDescribeGuessGame({
     trialCount,
-    difficulty: Math.min(3, Math.max(1, Math.ceil(currentDifficulty / 3.5))),
+    difficulty: currentDifficulty,
     onTrialComplete,
     onGameComplete,
   });
