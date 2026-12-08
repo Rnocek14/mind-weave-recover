@@ -115,7 +115,7 @@ describe.each(cases)('$slug persistent progression', ({ slug, hook, resolve, sup
     expect(promoted.lastSessionId).toBe('practice-2');
     expect(promoted.progressPct).toBe(0);
     expect(promoted.supportBaseline).toBe(0);
-    expect(db.events.at(-1)).toMatchObject({
+    expect(db.events[db.events.length - 1]).toMatchObject({
       profile_id: ids.profileId, exercise_slug: slug, prev_level: 1, next_level: 2, leveled_up: true,
     });
     next.unmount();
@@ -124,8 +124,28 @@ describe.each(cases)('$slug persistent progression', ({ slug, hook, resolve, sup
     await waitFor(() => expect(resumed.result.current.loaded).toBe(true));
     expect(resumed.result.current.startingLevel).toBe(2);
     const harder = resolve({ sessionAdaptationDifficulty: 1, clinicalLevel: resumed.result.current.startingLevel, supportBaseline: resumed.result.current.state?.supportBaseline });
-    expect(harder.clinicalFloor).toBeGreaterThan(initial.clinicalFloor);
-    resumed.unmount();
+    // Two documented ladders consolidate at the same content tier on L2;
+    // require their next genuine promotion to increase the difficulty floor.
+    if (slug === 'category-fluency' || slug === 'semantic-features') {
+      expect(harder.clinicalFloor).toBe(initial.clinicalFloor);
+      resumed.unmount();
+      await saveProgressionState({ ...promoted, progressPct: 99 });
+      const consolidation = renderHook(() => hook(args));
+      await waitFor(() => expect(consolidation.result.current.loaded).toBe(true));
+      await act(async () => {
+        for (let i = 0; i < count; i++) consolidation.result.current.recordTrialOutcome({ correct: true, support });
+        expect((await consolidation.result.current.flushAtSessionEnd({ sessionId: 'practice-3' })).ok).toBe(true);
+      });
+      consolidation.unmount();
+      const advanced = renderHook(() => hook(args));
+      await waitFor(() => expect(advanced.result.current.loaded).toBe(true));
+      expect(advanced.result.current.startingLevel).toBe(3);
+      expect(resolve({ sessionAdaptationDifficulty: 1, clinicalLevel: advanced.result.current.startingLevel, supportBaseline: advanced.result.current.state?.supportBaseline }).clinicalFloor).toBeGreaterThan(initial.clinicalFloor);
+      advanced.unmount();
+    } else {
+      expect(harder.clinicalFloor).toBeGreaterThan(initial.clinicalFloor);
+      resumed.unmount();
+    }
 
     const other = renderHook(() => hook({ userId: ids.userId, profileId: 'patient-b' }));
     await waitFor(() => expect(other.result.current.loaded).toBe(true));

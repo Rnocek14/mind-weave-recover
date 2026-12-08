@@ -2,6 +2,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '../../src/integrations/supabase/types';
 import { test, expect } from './fixtures/anonSession';
+import { MEANING_MATCH_ITEMS } from '../../src/data/meaningMatchItems';
 
 async function readPatient(client: SupabaseClient<Database>, userId: string) {
   const { data, error } = await client.from('profiles').select('id')
@@ -185,4 +186,70 @@ test.describe('Core loop — Photo Naming trials persist', () => {
       sessions: { user_id: session.user.id, profile_id: patient.id },
     }]);
   });
+});
+
+test('Meaning Match earns a persisted level-up and starts the next session at the higher tier', async ({ anonPage: page, isolatedSession }) => {
+  test.slow();
+  const { session, client } = isolatedSession;
+  const patient = await readPatient(client, session.user.id);
+  // Seed only the boundary in a fresh isolated patient. Real browser answers
+  // must earn the promotion through the production progression hook.
+  const { error } = await client.from('clinical_progression_state').upsert({
+    user_id: session.user.id, profile_id: patient.id, exercise_slug: 'meaning-match',
+    current_level: 3, stable_level: 3, progress_pct: 99, support_baseline: 0,
+  }, { onConflict: 'profile_id,exercise_slug' });
+  if (error) throw new Error('Cannot seed isolated progression: ' + error.message);
+  const readLevel = async () => {
+    const { data, error } = await client.from('clinical_progression_state')
+      .select('current_level,stable_level,progress_pct,support_baseline,last_session_id')
+      .eq('profile_id', patient.id).eq('exercise_slug', 'meaning-match').single();
+    if (error) throw new Error(error.message);
+    return data;
+  };
+  const readEvents = async () => {
+    const { data, error } = await client.from('exercise_events')
+      .select('session_id,profile_id,task_parameters,trial_index')
+      .eq('profile_id', patient.id).eq('exercise_slug', 'meaning_match')
+      .order('created_at', { ascending: true });
+    if (error) throw new Error(error.message);
+    return data ?? [];
+  };
+  const answer = async () => {
+    await expect(page.getByRole('heading', { name: 'Pick the best meaning:' })).toBeVisible({ timeout: 30_000 });
+    const sentence = await page.locator('p.text-lg.leading-relaxed').innerText();
+    const item = MEANING_MATCH_ITEMS.find(entry => entry.sentence === sentence.trim());
+    expect(item, 'Displayed stimulus must match the shipped bank').toBeTruthy();
+    const option = item!.options[item!.correctIndex];
+    const choice = page.getByRole('button').filter({ hasText: option });
+    await expect(choice).toHaveCount(1);
+    await choice.click();
+    await expect(page.getByText('Correct', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: /^Next/ }).click();
+  };
+  await page.goto('/exercise/meaning-match');
+  for (let index = 1; index <= 10; index++) {
+    await answer();
+    await expect.poll(readEvents, { timeout: 20_000 }).toHaveLength(index);
+  }
+  await expect.poll(readLevel, { timeout: 30_000 }).toMatchObject({
+    current_level: 4, stable_level: 4, progress_pct: 0, support_baseline: 0,
+  });
+  const events = await readEvents();
+  expect(new Set(events.map(e => e.session_id)).size).toBe(1);
+  for (const event of events) {
+    expect(event.task_parameters).toMatchObject({ clinical_level: 3, clinical_floor: 3 });
+  }
+  const previous = events[0].session_id;
+  await expect.poll(async () => {
+    const { data, error } = await client.from('sessions').select('ended_at').eq('id', previous).single();
+    if (error) throw new Error(error.message);
+    return !!data.ended_at;
+  }, { timeout: 30_000 }).toBe(true);
+  await page.reload();
+  await answer();
+  await expect.poll(readEvents, { timeout: 20_000 }).toHaveLength(11);
+  const latest = (await readEvents())[10];
+  expect(latest.session_id).not.toBe(previous);
+  expect(latest.task_parameters).toMatchObject({ clinical_level: 4, clinical_floor: 4 });
+  expect(await readLevel()).toMatchObject({ current_level: 4, last_session_id: previous });
 });

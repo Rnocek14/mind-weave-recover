@@ -88,6 +88,7 @@ export const useDailyLesson = (
     const generation = ++build.generation;
     const isCurrent = () => buildRef.current === build && build.generation === generation;
     build.pending = true;
+    build.built = false;
     // Derive scores directly from fresh assessment if provided, otherwise use best available
     const assessmentToUse = freshAssessment || effectiveAssessment;
     
@@ -471,7 +472,7 @@ export const useDailyLesson = (
     lesson: current ? lesson : null,
     performanceSignals: current ? performanceSignals : null,
     todayFocus: current ? todayFocus : null,
-    loading: !current && !error ? true : loading,
+    loading: !!userId && !!profileId && (!current && !error ? true : loading),
     error,
     needsReassessment: current && needsReassessment,
     reassessmentReason: current ? reassessmentReason : null,
