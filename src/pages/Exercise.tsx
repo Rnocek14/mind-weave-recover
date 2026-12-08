@@ -400,6 +400,13 @@ const Exercise = () => {
       return;
     }
     
+    if (!fromLesson && doseCap.enforceCaps && doseCap.cooldownRemaining > 0) {
+      toast({
+        title: "Take breaks as needed",
+        description: "You've already done some practice today. Continue if you feel ready, or rest whenever you need to.",
+      });
+    }
+
     setIsPlaying(true);
     setShowResult(false);
     

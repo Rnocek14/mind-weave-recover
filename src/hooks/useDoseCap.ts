@@ -1,153 +1,80 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useActiveProfileId } from '@/hooks/useActiveProfileId';
+import { calculateDoseCap, type DoseCap } from '@/lib/doseCapPolicy';
 
-export interface DoseCap {
-  todayMinutes: number;
-  dailyCapMinutes: number;
-  sessionCapMinutes: number;
-  enforceCaps: boolean;
-  canStartSession: boolean;
-  minutesRemaining: number;
-  lastSessionEnded: Date | null;
-  cooldownRemaining: number;
-  warningLevel: 'safe' | 'approaching' | 'warning' | 'limit';
-}
-
-const COOLDOWN_HOURS = 2;
-const APPROACHING_THRESHOLD = 0.7; // 70% of daily cap
-const WARNING_THRESHOLD = 0.85; // 85% of daily cap
+export type { DoseCap } from '@/lib/doseCapPolicy';
 
 export const useDoseCap = (userId: string | undefined) => {
-  const [doseCap, setDoseCap] = useState<DoseCap>({
-    todayMinutes: 0,
-    dailyCapMinutes: 45,
-    sessionCapMinutes: 30,
-    enforceCaps: true,
-    canStartSession: true,
-    minutesRemaining: 45,
-    lastSessionEnded: null,
-    cooldownRemaining: 0,
-    warningLevel: 'safe'
-  });
+  const [doseCap, setDoseCap] = useState<DoseCap>(() => calculateDoseCap(null, 0, null));
   const [isLoading, setIsLoading] = useState(true);
   const activeProfileId = useActiveProfileId();
+  const requestId = useRef(0);
 
-  useEffect(() => {
+  const fetchDoseCap = useCallback(async () => {
+    const id = ++requestId.current;
     if (!userId) {
+      setDoseCap(calculateDoseCap(null, 0, null));
       setIsLoading(false);
       return;
     }
+    try {
+      let pq = supabase
+        .from('profiles')
+        .select('daily_cap_minutes, session_cap_minutes, enforce_dose_caps')
+        .eq('user_id', userId);
+      if (activeProfileId) pq = pq.eq('id', activeProfileId);
+      const { data: profile, error: profileError } = await pq.maybeSingle();
+      if (profileError) throw profileError;
 
-    const fetchDoseCap = async () => {
-      try {
-        // Get user's dose cap preferences (profile-scoped if available)
-        let pq = supabase
-          .from('profiles')
-          .select('daily_cap_minutes, session_cap_minutes, enforce_dose_caps')
-          .eq('user_id', userId);
-        if (activeProfileId) pq = pq.eq('id', activeProfileId);
-        const { data: profile } = await pq.maybeSingle();
+      // Use the local calendar day instead of UTC midnight.
+      const start = new Date();
+      start.setHours(0, 0, 0, 0);
+      const end = new Date(start);
+      end.setDate(end.getDate() + 1);
+      let sq = supabase
+        .from('sessions')
+        .select('duration_sec, ended_at')
+        .eq('user_id', userId)
+        .gte('started_at', start.toISOString())
+        .lt('started_at', end.toISOString())
+        .order('ended_at', { ascending: false, nullsFirst: false });
+      if (activeProfileId) sq = sq.eq('profile_id', activeProfileId);
+      const { data: sessions, error: sessionsError } = await sq;
+      if (sessionsError) throw sessionsError;
 
-        const dailyCapMinutes = profile?.daily_cap_minutes || 45;
-        const sessionCapMinutes = profile?.session_cap_minutes || 30;
-        const enforceCaps = profile?.enforce_dose_caps ?? true;
+      const todayMinutes = sessions?.reduce((sum, s) => {
+        return sum + (s.duration_sec ? Math.round(s.duration_sec / 60) : 0);
+      }, 0) || 0;
+      const lastSessionEnded = sessions?.[0]?.ended_at
+        ? new Date(sessions[0].ended_at)
+        : null;
 
-        // Get today's practice time
-        const today = new Date().toISOString().split('T')[0];
-        let sq = supabase
-          .from('sessions')
-          .select('duration_sec, ended_at')
-          .eq('user_id', userId)
-          .gte('started_at', `${today}T00:00:00`)
-          .lte('started_at', `${today}T23:59:59`)
-          .order('ended_at', { ascending: false });
-        if (activeProfileId) sq = sq.eq('profile_id', activeProfileId);
-        const { data: sessions } = await sq;
-
-        const todayMinutes = sessions?.reduce((sum, s) => {
-          return sum + (s.duration_sec ? Math.round(s.duration_sec / 60) : 0);
-        }, 0) || 0;
-
-        const minutesRemaining = Math.max(0, dailyCapMinutes - todayMinutes);
-
-        // Check last session end time for cooldown
-        const lastSessionEnded = sessions?.[0]?.ended_at 
-          ? new Date(sessions[0].ended_at)
-          : null;
-
-        let cooldownRemaining = 0;
-        if (lastSessionEnded && todayMinutes >= 30) {
-          const hoursSinceEnd = (Date.now() - lastSessionEnded.getTime()) / (1000 * 60 * 60);
-          cooldownRemaining = Math.max(0, COOLDOWN_HOURS - hoursSinceEnd);
-        }
-
-        const canStartSession = enforceCaps 
-          ? (minutesRemaining >= 10 && cooldownRemaining === 0)
-          : true;
-
-        // Determine warning level
-        let warningLevel: 'safe' | 'approaching' | 'warning' | 'limit' = 'safe';
-        const percentUsed = todayMinutes / dailyCapMinutes;
-        
-        if (percentUsed >= 1) {
-          warningLevel = 'limit';
-        } else if (percentUsed >= WARNING_THRESHOLD) {
-          warningLevel = 'warning';
-        } else if (percentUsed >= APPROACHING_THRESHOLD) {
-          warningLevel = 'approaching';
-        }
-
-        setDoseCap({
-          todayMinutes,
-          dailyCapMinutes,
-          sessionCapMinutes,
-          enforceCaps,
-          canStartSession,
-          minutesRemaining,
-          lastSessionEnded,
-          cooldownRemaining,
-          warningLevel
-        });
-      } catch (error) {
-        console.error('Error fetching dose cap:', error);
-      } finally {
-        setIsLoading(false);
+      if (id === requestId.current) {
+        setDoseCap(calculateDoseCap(profile, todayMinutes, lastSessionEnded));
       }
-    };
-
-    fetchDoseCap();
-
-    // Refresh every minute during active session
-    const interval = setInterval(fetchDoseCap, 60000);
-    return () => clearInterval(interval);
+    } catch (error) {
+      console.error('Error fetching dose cap:', error);
+    } finally {
+      if (id === requestId.current) setIsLoading(false);
+    }
   }, [userId, activeProfileId]);
 
-  const refresh = async () => {
-    if (!userId) return;
+  useEffect(() => {
     setIsLoading(true);
-    // Re-run the fetch logic
-    const today = new Date().toISOString().split('T')[0];
-    let rq = supabase
-      .from('sessions')
-      .select('duration_sec')
-      .eq('user_id', userId)
-      .gte('started_at', `${today}T00:00:00`)
-      .lte('started_at', `${today}T23:59:59`);
-    if (activeProfileId) rq = rq.eq('profile_id', activeProfileId);
-    const { data: sessions } = await rq;
+    void fetchDoseCap();
+    const interval = setInterval(fetchDoseCap, 60000);
+    return () => {
+      clearInterval(interval);
+      requestId.current++;
+    };
+  }, [fetchDoseCap]);
 
-    const todayMinutes = sessions?.reduce((sum, s) => {
-      return sum + (s.duration_sec ? Math.round(s.duration_sec / 60) : 0);
-    }, 0) || 0;
-
-    setDoseCap(prev => ({
-      ...prev,
-      todayMinutes,
-      minutesRemaining: Math.max(0, prev.dailyCapMinutes - todayMinutes)
-    }));
-    setIsLoading(false);
-  };
+  // Recompute the entire policy after a session, not just remaining minutes.
+  const refresh = useCallback(async () => {
+    setIsLoading(true);
+    await fetchDoseCap();
+  }, [fetchDoseCap]);
 
   return { doseCap, isLoading, refresh };
 };
