@@ -1039,7 +1039,7 @@ export function ThoughtContinuationGame({
           )}
           {/* Prompt text */}
           <div className="text-center">
-            <p className="text-xl md:text-2xl font-medium text-foreground leading-relaxed">
+            <p data-testid="thought-practice-item" data-content-tier={currentPrompt.difficultyTier} data-stimulus-id={currentPrompt.id} className="text-xl md:text-2xl font-medium text-foreground leading-relaxed">
               {currentPrompt.promptText}
             </p>
           </div>

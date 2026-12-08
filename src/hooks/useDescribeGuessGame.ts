@@ -423,7 +423,7 @@ export function useDescribeGuessGame(options: UseDescribeGuessGameOptions = {}) 
     });
 
     return result;
-  }, [currentTrial, featureTypesUsed, promptsShown, currentAttempt, detectFeatureKeywords, playSuccess, onTrialComplete]);
+  }, [currentTrial, featureTypesUsed, featureTypesSpoken, promptsShown, currentAttempt, detectFeatureKeywords, playSuccess, onTrialComplete]);
 
   /**
    * Advance to next trial

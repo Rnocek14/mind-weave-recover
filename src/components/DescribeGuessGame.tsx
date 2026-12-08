@@ -1122,6 +1122,9 @@ export function DescribeGuessGame({
                   (phones AND laptops — wide but short) and pushes the chips +
                   mic/typing controls off-screen. Tall screens get more. */}
               <img
+                data-testid="describe-practice-item"
+                data-content-tier={game.currentTrial?.difficulty}
+                data-stimulus-id={game.currentTrial?.id}
                 src={currentImage}
                 alt="Describe this"
                 className="max-h-[34vh] tall:max-h-[45vh] max-w-full object-contain"

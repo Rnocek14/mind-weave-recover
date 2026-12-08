@@ -17,7 +17,7 @@ export function isDiscoursePracticeSlug(slug: string): boolean {
   return (DISCOURSE_PRACTICE_SLUGS as readonly string[]).includes(slug.replace(/_/g, '-'));
 }
 export function practiceTier(level: number | null | undefined): number {
-  return Number.isFinite(level) ? Math.max(1, Math.min(3, Math.round(level!))) : 1;
+  return typeof level === 'number' && Number.isFinite(level) ? Math.max(1, Math.min(3, Math.round(level))) : 1;
 }
 export function startingPracticeTier(state: Pick<ClinicalProgressionState, 'currentLevel' | 'supportBaseline'> | null): number {
   const tier = practiceTier(state?.currentLevel);
@@ -114,7 +114,7 @@ export function applyDiscoursePracticeSession(
       ? outcome.support === 'independent' || outcome.support === 'semantic_cue'
       : outcome.support === 'independent'));
   const strong = eligible.filter(onTarget);
-  const evidenceMet = eligible.length > 0 && strong.length / eligible.length >= 0.75;
+  const evidenceMet = eligible.length > 0 && strong.length / unique.length >= 0.75;
   // Same credit calibration as the first three existing clinical rungs.
   const weight = [0.4, 0.55, 0.75][tier - 1];
   const delta = eligible.reduce((sum, outcome) =>
