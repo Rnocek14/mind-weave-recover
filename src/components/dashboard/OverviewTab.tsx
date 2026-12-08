@@ -137,13 +137,19 @@ export const OverviewTab = memo(function OverviewTab() {
                 )}
               </div>
 
+              {doseCap.enforceCaps && doseCap.canStartSession && doseCap.cooldownRemaining > 0 && (
+                <p className="text-sm text-muted-foreground">
+                  Take a break if you feel tired. You can keep practicing when you feel ready.
+                </p>
+              )}
+
               {targetedPractice?.words?.length &&
                 getTargetedPracticeRoute() && (
                   <Button
                     size="lg"
                     className="w-full bg-amber-500 hover:bg-amber-600 text-white text-lg h-14"
                     onClick={() => navigate(getTargetedPracticeRoute()!)}
-                    disabled={doseCap.warningLevel === "limit"}
+                    disabled={doseCap.enforceCaps && !doseCap.canStartSession}
                   >
                     <Crosshair className="w-6 h-6 mr-2" />
                     Continue Targeted Practice (
@@ -163,7 +169,7 @@ export const OverviewTab = memo(function OverviewTab() {
                       });
                     }
                   }}
-                  disabled={!lesson || doseCap.warningLevel === "limit"}
+                  disabled={!lesson || (doseCap.enforceCaps && !doseCap.canStartSession)}
                 >
                   <Play className="w-6 h-6 mr-2" />
                   Start Today's Session

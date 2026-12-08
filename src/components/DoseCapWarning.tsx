@@ -28,7 +28,7 @@ export const DoseCapWarning = ({
         <AlertTitle className="text-destructive">Daily Practice Limit Reached</AlertTitle>
         <AlertDescription className="space-y-4">
           <p>
-            Excellent work! You've reached your recommended daily practice limit of {dailyCapMinutes} minutes.
+            You've reached your daily practice allowance of {dailyCapMinutes} minutes. Great work today!
           </p>
           <p className="text-sm text-muted-foreground">
             Rest is crucial for neuroplasticity. Taking breaks allows your brain to consolidate what you've learned.
@@ -52,7 +52,7 @@ export const DoseCapWarning = ({
         <AlertDescription className="space-y-3">
           <p>
             You've practiced for {minutesPracticed} minutes today. 
-            Only {minutesRemaining} minutes remaining to avoid fatigue.
+            {minutesRemaining} minutes remain in your practice allowance.
           </p>
           <Progress value={percentComplete} className="h-2" />
           <p className="text-sm text-muted-foreground">
@@ -71,7 +71,7 @@ export const DoseCapWarning = ({
       <AlertDescription className="space-y-2">
         <p className="text-sm">
           You've practiced for {minutesPracticed} minutes. 
-          About {minutesRemaining} minutes left before your daily goal.
+          About {minutesRemaining} minutes left in your daily practice allowance.
         </p>
         <Progress value={percentComplete} className="h-2" />
       </AlertDescription>
