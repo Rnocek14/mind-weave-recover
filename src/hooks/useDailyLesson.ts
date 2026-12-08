@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useCallback } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAssessmentContext } from '@/contexts/AssessmentContext';
 import { useExerciseGating } from './useExerciseGating';
@@ -41,24 +41,12 @@ interface UseDailyLessonResult {
   regenerateLesson: (freshAssessment?: any) => Promise<DailyLesson | null>;
 }
 
-// Cache key for session storage
-const LESSON_CACHE_KEY = 'dailyLessonCache';
-const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
-
 const FALLBACK_CAPABILITY_SCORES: CapabilityScores = {
   vision: 6,
   motor: 6,
   attention: 6,
   confidence: 0.35,
 };
-
-interface LessonCache {
-  lesson: DailyLesson;
-  performanceSignals: PerformanceSignals;
-  assessmentId: string | null;
-  profileId: string | undefined;
-  timestamp: number;
-}
 
 export const useDailyLesson = (
   userId: string | undefined,
@@ -74,7 +62,8 @@ export const useDailyLesson = (
   const [needsReassessment, setNeedsReassessment] = useState(false);
   const [reassessmentReason, setReassessmentReason] = useState<string | null>(null);
   
-  const hasBuiltRef = useRef(false);
+  const [resultScope, setResultScope] = useState<string | null>(null);
+  const buildRef = useRef({ scope: '', pending: false, built: false, generation: 0 });
   const { logDecision } = useAdaptiveDecisionLog();
   
   // Fetch today's readiness check-in for dose modulation
@@ -86,8 +75,19 @@ export const useDailyLesson = (
   // Get the best available completed assessment
   const effectiveAssessment = currentAssessment?.completed ? currentAssessment : previousAssessment?.completed ? previousAssessment : null;
 
-  // Extract lesson generation into reusable function
+  // Re-read saved trials and progression on every new visit. Only reuse
+  // the plan inside this mounted, unchanged patient/assessment context.
+  const scope = JSON.stringify([userId, profileId, effectiveAssessment?.id ?? null, preset ?? null, clinicalProfile]);
+  if (buildRef.current.scope !== scope) {
+    buildRef.current = { scope, pending: false, built: false, generation: 0 };
+  }
+
   const buildLessonFromState = async (freshAssessment?: any): Promise<DailyLesson | null> => {
+    const build = buildRef.current;
+    if (build.scope !== scope) return null;
+    const generation = ++build.generation;
+    const isCurrent = () => buildRef.current === build && build.generation === generation;
+    build.pending = true;
     // Derive scores directly from fresh assessment if provided, otherwise use best available
     const assessmentToUse = freshAssessment || effectiveAssessment;
     
@@ -98,40 +98,21 @@ export const useDailyLesson = (
       confidence: assessmentToUse.confidence_score || 0,
     } : capabilityScores ?? FALLBACK_CAPABILITY_SCORES;
 
-    if (!userId) {
-      console.log('[useDailyLesson] Cannot build lesson: missing userId', { userId });
+    if (!userId || !profileId) {
+      build.pending = false;
       setLoading(false);
       return null;
-    }
-    
-    // Check cache first (skip if force regenerate via freshAssessment)
-    if (!freshAssessment) {
-      try {
-        const cached = sessionStorage.getItem(LESSON_CACHE_KEY);
-        if (cached) {
-          const cache: LessonCache = JSON.parse(cached);
-          const isValid = 
-            cache.profileId === profileId &&
-            cache.assessmentId === assessmentToUse?.id &&
-            Date.now() - cache.timestamp < CACHE_TTL_MS;
-          
-          if (isValid) {
-            console.log('[useDailyLesson] Using cached lesson');
-            setLesson(cache.lesson);
-            setPerformanceSignals(cache.performanceSignals);
-            setLoading(false);
-            hasBuiltRef.current = true;
-            return cache.lesson;
-          }
-        }
-      } catch (e) {
-        // Ignore cache errors
-      }
     }
 
     try {
       setLoading(true);
       setError(null);
+      setResultScope(null);
+      setLesson(null);
+      setTodayFocus(null);
+      setPerformanceSignals(null);
+      setNeedsReassessment(false);
+      setReassessmentReason(null);
 
       console.log('[DailyLesson] Building lesson', {
         hasCapability: !!scores,
@@ -169,6 +150,7 @@ export const useDailyLesson = (
       if (!recentSessions || recentSessions.length === 0) {
         // No recent activity - use defaults but still fetch recency for returning users
         const defaultSignals = aggregatePerformanceSignals([], []);
+        if (!isCurrent()) return null;
         setPerformanceSignals(defaultSignals);
         
         const caregiverObs = assessmentToUse?.clinical_snapshot?.caregiver_observations as CaregiverObservations | undefined;
@@ -216,8 +198,10 @@ export const useDailyLesson = (
           null,
           progressionSignals,
         );
+        if (!isCurrent()) return null;
         setLesson(defaultLesson);
-        setLoading(false);
+        setResultScope(scope);
+        build.built = true;
         return defaultLesson;
       }
 
@@ -240,6 +224,7 @@ export const useDailyLesson = (
 
       // Aggregate performance signals
       const signals = aggregatePerformanceSignals(recentTrials || [], recentSessions || []);
+      if (!isCurrent()) return null;
       setPerformanceSignals(signals);
 
       // Check if reassessment is needed
@@ -368,7 +353,7 @@ export const useDailyLesson = (
         });
         
         // Log decision idempotently (once per user per day)
-        if (userId) {
+        if (isCurrent()) {
           logDecision({
             userId,
             profileId,
@@ -451,63 +436,45 @@ export const useDailyLesson = (
         progressionSignals,
       );
 
+      if (!isCurrent()) return null;
       setLesson(dailyLesson);
       setPerformanceSignals(signals);
       setTodayFocus(focus);
-      hasBuiltRef.current = true;
-      
-      // Cache the lesson
-      try {
-        const cache: LessonCache = {
-          lesson: dailyLesson,
-          performanceSignals: signals,
-          assessmentId: assessmentToUse?.id || null,
-          profileId,
-          timestamp: Date.now(),
-        };
-        sessionStorage.setItem(LESSON_CACHE_KEY, JSON.stringify(cache));
-      } catch (e) {
-        // Ignore cache errors
-      }
-      
+      setResultScope(scope);
+      build.built = true;
+
       console.log('[useDailyLesson] Lesson built successfully:', !!dailyLesson);
       return dailyLesson;
     } catch (err) {
       console.error('[useDailyLesson] Error generating lesson:', err);
-      setError(err instanceof Error ? err.message : 'Failed to generate lesson');
+      if (isCurrent()) setError(err instanceof Error ? err.message : 'Failed to generate lesson');
       return null;
     } finally {
-      setLoading(false);
+      if (isCurrent()) {
+        build.pending = false;
+        setLoading(false);
+      }
     }
   };
 
-  // Auto-generate lesson only once on mount (use cache thereafter)
-  // Wait for readiness to load so dose modulation is accurate
+  // Wait for readiness and build once per context; a response from an
+  // earlier profile can never publish a plan for the newly selected one.
   useEffect(() => {
-    // Skip if already built this mount
-    if (hasBuiltRef.current && lesson) {
-      setLoading(false);
-      return;
-    }
-    
-    // Don't build yet if readiness is still loading
-    if (readinessLoading) return;
-    
-    // Build even when a newly scoped profile has no capability assessment yet.
-    // A conservative fallback prevents the patient from being stuck on Today.
-    if (userId && profileId) {
-      buildLessonFromState();
-    }
-  }, [userId, profileId, effectiveAssessment?.id, capabilityScores, readinessLoading]);
+    if (readinessLoading || !userId || !profileId) return;
+    const build = buildRef.current;
+    if (build.pending || build.built) return;
+    void buildLessonFromState();
+  }, [scope, capabilityScores, readinessLoading]);
 
+  const current = resultScope === scope && !!userId && !!profileId;
   return {
-    lesson,
-    performanceSignals,
-    todayFocus,
-    loading,
+    lesson: current ? lesson : null,
+    performanceSignals: current ? performanceSignals : null,
+    todayFocus: current ? todayFocus : null,
+    loading: !current && !error ? true : loading,
     error,
-    needsReassessment,
-    reassessmentReason,
+    needsReassessment: current && needsReassessment,
+    reassessmentReason: current ? reassessmentReason : null,
     regenerateLesson: buildLessonFromState,
   };
 };

@@ -131,4 +131,50 @@ describe('useTrialSubmission persistence gate', () => {
       },
     });
   });
+  it('waits for the final accepted trial to persist and buffer before flushing progression', async () => {
+    let resolveWrite!: (value: boolean) => void;
+    mocks.logExerciseEvent.mockImplementation(() => new Promise<boolean>(resolve => { resolveWrite = resolve; }));
+    const p = progression();
+    const { result } = renderHook(() => useTrialSubmission({
+      userId: 'user-1', profileId: 'profile-1', sessionId: 'session-1',
+      exerciseSlug: 'photo-naming', progression: p, debug: false,
+    }));
+
+    const pending = result.current.submitTrial(input);
+    const commit = result.current.commitSession();
+    await act(async () => { await Promise.resolve(); });
+    expect(p.flushAtSessionEnd).not.toHaveBeenCalled();
+    expect(mocks.flushAdaptation).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveWrite(true);
+      await pending;
+      await commit;
+    });
+    expect(p.recordTrialOutcome).toHaveBeenCalledTimes(1);
+    expect(p.flushAtSessionEnd).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(p.recordTrialOutcome).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(p.flushAtSessionEnd).mock.invocationCallOrder[0]);
+  });
+
+  it('waits for a failed final write but does not credit it', async () => {
+    let resolveWrite!: (value: boolean) => void;
+    mocks.logExerciseEvent.mockImplementation(() => new Promise<boolean>(resolve => { resolveWrite = resolve; }));
+    const p = progression();
+    const { result } = renderHook(() => useTrialSubmission({
+      userId: 'user-1', profileId: 'profile-1', sessionId: 'session-1',
+      exerciseSlug: 'photo-naming', progression: p, debug: false,
+    }));
+    const pending = result.current.submitTrial(input);
+    const commit = result.current.commitSession();
+    await act(async () => { await Promise.resolve(); });
+    expect(p.flushAtSessionEnd).not.toHaveBeenCalled();
+    await act(async () => {
+      resolveWrite(false);
+      await pending;
+      await commit;
+    });
+    expect(p.recordTrialOutcome).not.toHaveBeenCalled();
+    expect(p.flushAtSessionEnd).toHaveBeenCalledTimes(1);
+  });
 });

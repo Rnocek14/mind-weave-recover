@@ -255,7 +255,15 @@ export function applySessionToState(
   prev: ClinicalProgressionState,
   input: SessionRollupInput
 ): ClinicalProgressionState {
-  const struggleCount = input.trials.filter(isStruggleTrial).length;
+  // A correct, unhinted recognition response is independent evidence in
+  // these receptive games (see receptiveTrialCredit). It is not expressive
+  // naming with heavy help and must not lower the next session's floor.
+  const receptiveGame = ['meaning-match', 'detective-mind', 'phonological-awareness']
+    .includes(prev.exerciseSlug.replace(/_/g, '-'));
+  const struggleCount = input.trials.filter(trial =>
+    !(receptiveGame && trial.correct && trial.support === 'recognition_only') &&
+    isStruggleTrial(trial),
+  ).length;
   const wasStruggleSession =
     input.trials.length > 0 && struggleCount / input.trials.length >= 0.5;
 
