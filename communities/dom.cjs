@@ -1,7 +1,7 @@
 const {JSDOM}=require('jsdom')
 const assert=require('node:assert/strict')
-const html=require('node:fs').readFileSync(__dirname+'/NeuroSpark-Communities.html','utf8')
-module.exports=async function({roster,start,check,x,login,a,db}){
+const html=require('node:fs').readFileSync(__dirname+'/Communities-Preview.html','utf8')
+module.exports=async function({roster,start,check,x,login,a,db,lesson}){
  const {window:w}=new JSDOM(html,{runScripts:'outside-only'})
  const d=w.document
  const wait=()=>new Promise(r=>setTimeout(r,30))
@@ -22,14 +22,14 @@ module.exports=async function({roster,start,check,x,login,a,db}){
  await enter('2468');await click('Margaret');await click('Choose someone else')
  await click('Robert');await click('Confirm and hand over')
  assert(!d.querySelector('main').textContent.includes('Robert'))
- await click('Start practice');await click('hint');await click('Show answer');assert.match(d.querySelector('main').textContent,/Coffee/)
- await click('Next');await click('Next');await click('Finish');locked()
+ await click('Start practice');await click('hint');await click('Show answer');assert.match(d.querySelector('main').textContent,/Comb/)
+ await click('Next');await click('Next');await click('Next');await click('Finish');locked()
  await enter('2468');w.dispatchEvent(new w.Event('pagehide'));locked()
  await login(a)
  let poll,timeout
  w.setInterval=fn=>{poll=fn}
  w.setTimeout=(fn,ms)=>{if(ms===90000)timeout=fn}
- w.communityTestAdapter={device:x,login:roster,start,valid:check,end:async(h,d,r)=>h&&check(h,d,r)}
+ w.communityTestAdapter={device:x,login:roster,start,lesson,valid:check,end:async(h,d,r)=>h&&check(h,d,r)}
  w.eval(js)
  await enter('fake');assert(!d.querySelector('main').textContent.includes('Margaret'))
  timeout();locked()

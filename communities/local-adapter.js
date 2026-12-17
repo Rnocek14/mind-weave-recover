@@ -29,7 +29,8 @@
    return rpc('roster',{})
   },
   start:enrollment=>rpc('start',{enrollment,device}),
-  valid:async token=>rpc('check',{token,device}),
+  lesson:token=>rpc('lesson',{token,device}),
+  valid:async token=>Boolean(await rpc('lesson',{token,device})),
   async end(token,unused,result){
    epoch++
    const previous=bearer

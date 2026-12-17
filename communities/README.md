@@ -1,11 +1,21 @@
 # NeuroSpark Communities • development preview
 
-Open NeuroSpark-Communities.html directly in a browser. Use the displayed demo code with fictional people only. The static page never connects to production. The three illustrated prompts exercise the handoff, hints and local browser speech synthesis. No recording, scoring or patient history. A completed handoff is not a completed clinical session.
+Build the daily lesson preview from the repository root with the application dependencies installed. Use Node 24 and esbuild 0.25.0. Keep the generated HTML outside the application.
+
+    node communities/build.mjs /tmp/Communities-Preview.html
+    node communities/parity.mjs
+
+Open the generated HTML directly. Use 2468 with fictional profiles only. The original NeuroSpark-Communities.html remains the standalone V1 demo. The new template requires the build step.
+
+The new preview calls generateDailyLesson, getAccessibleExercises and buildProgressionPlanningSignals directly. It uses a restricted exercise list, current readiness, assessment scores and a severity flag. Only the pure progression reducer is used. Bundling replaces its Supabase import with an inert module to prevent household auth initialization. The four synthetic scenarios exercise different activity mixes. Robert's prior struggle changes which exercise comes first.
+
+The tablet displays the planned order and plays one illustrative prompt per block with browser speech synthesis. Timing, difficulty and cue values are checked for parity but the preview does not implement the full exercise players. It uses neutral trial history, no learning rates or recency adjustments, and no full clinical profile. No recordings, scoring or clinical writes. The handoff outcome tracks the preview only.
 
 ## Isolated checks
 
 Use Node 24. Install dependencies in a temporary copy of this directory, outside the application package.
 
+    cp /tmp/Communities-Preview.html .
     npm install --no-save --package-lock=false @electric-sql/pglite@0.6.3 jsdom@20.0.3 playwright
     node test.mjs
     DOM=1 node test.mjs
@@ -16,9 +26,9 @@ Run the DOM and browser suites in separate processes. Both use the real schema w
 
 ## Local authentication integration
 
-Only for a disposable local Supabase instance with synthetic profiles. Apply schema.sql once after the existing profiles schema. Seed organizations, sites, members and enrollments as the database owner. No self enrollment. Use one active site per resident. End an enrollment before inserting the next one. Observer has no roster access.
+Only for a disposable local Supabase instance with synthetic profiles. Apply schema.sql once then lesson.sql after the app schema. Seed organizations, sites, members and enrollments as the database owner. Seed lesson_access with an enrollment ID, nonempty approved exercise slugs, IANA time zone and future expiry. Require an explicit severe_aphasia_mode boolean, a completed assessment without a retry flag, and current local readiness. A missing input blocks the preview. No self enrollment. Use one active site per resident. End an enrollment before inserting the next one. Observer has no roster access.
 
-Serve this directory on 127.0.0.1. In a temporary HTML copy insert the following immediately before the module script, replacing the placeholder with the local publishable key.
+Serve this directory on 127.0.0.1. In a temporary copy of the generated preview insert the following immediately before the module script, replacing the placeholder with the local publishable key.
 
     <script>window.communityLocalPublishableKey="sb_publishable_LOCAL"</script>
     <script src="./local-adapter.js"></script>

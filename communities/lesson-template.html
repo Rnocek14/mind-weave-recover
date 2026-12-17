@@ -1,0 +1,118 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NeuroSpark Communities · Tablet preview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#113944;font:19px/1.45 system-ui;background:radial-gradient(ellipse at top left,#def3e9,transparent 65%),#f6f8f6;min-height:100dvh}
+header,main{width:min(92%,820px);margin:auto}header{display:flex;justify-content:space-between;align-items:center;padding:24px 0;gap:12px;font-weight:720;letter-spacing:-.5px}
+small{font-size:15px;font-weight:550;letter-spacing:0;color:#47616a}h1{font-size:clamp(33px,5vw,52px);line-height:1.1;letter-spacing:-1.6px;margin:.4em 0}p{margin:12px 0 26px;color:#405b64}
+main{padding:clamp(15px,5vh,65px) 0 30px}section{text-align:center;max-width:590px;margin:auto;padding:clamp(20px,5vw,48px);border-radius:32px;background:#fff;box-shadow:0 18px 64px #1b524410}
+button,input{font:inherit;min-height:60px;padding:15px 22px;border-radius:17px;border:1px solid transparent;width:100%;margin:6px 0}button{cursor:pointer;background:#006858;color:white;font-weight:650;touch-action:manipulation}
+button:hover{filter:brightness(.94)}button:focus-visible,input:focus{outline:4px solid #cf8100;outline-offset:2px}button:disabled{opacity:.6}input{border-color:#91ada7;text-align:center;background:white}
+.light{background:#e8f3ef;color:#105c50}.big{font-size:29px;min-height:92px}.row{display:flex;align-items:center;text-align:left;gap:16px;background:white;color:inherit;border-color:#d6e5df;padding:20px}.row span{flex:1}.row b{background:#dbefe9;color:#086858;border-radius:50%;padding:12px;font-size:18px}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px}.bar button{width:auto}.icon{font-size:clamp(84px,17vh,150px);line-height:1.28}.stop{background:#fff4eb;color:#944324}#notice{color:#8d4315}#notice:empty{display:none}
+@media(max-width:510px){.row{padding:16px;gap:9px}.row small{display:none}header{font-size:16px}main{padding-top:8px}.bar button{padding:10px}section{padding:20px}}
+</style>
+<header>NeuroSpark Communities <small id="mode">Lesson preview · Fictional data</small></header>
+<main id="view"></main>
+<script type="module">
+import * as Planner from './planner.js'
+const view=document.querySelector('#view')
+const api=window.communityTestAdapter
+const demo=!api
+if(api)document.querySelector('#mode').textContent='Isolated test'
+let generation=0, expiry=0, idle=0, token=null, device=null, polling=false
+const button=(action,title,style='light')=>'<button type="button" class="'+style+'" data-do="'+action+'">'+title+'</button>'
+function render(content,actions){
+ view.innerHTML=content
+ const heading=view.querySelector('h1')
+ heading.tabIndex=-1;heading.focus()
+ const current=generation
+ view.onclick=async event=>{
+  const target=event.target.closest('button')
+  if(!target||!target.dataset.do||target.disabled||generation!==current)return
+  target.disabled=true
+  try{await actions[target.dataset.do](target)}
+  catch{if(current===generation)lock('Practice unavailable. Ask staff to review today’s plan.')}
+  finally{target.disabled=false}
+ }
+}
+function lock(message='',outcome='stopped'){
+ generation++
+ const previous=token
+ token=null;clearTimeout(idle);clearTimeout(expiry);clearInterval(polling)
+ window.speechSynthesis?.cancel()
+ if(api)api.end(previous,device,outcome).catch(()=>{})
+ render('<section><small>Shared tablet</small><h1>Staff sign-in</h1><p id="notice"></p><p>'+(demo?'Use code <strong>2468</strong> to explore with fictional residents. No recordings or saved scores.':'Use an isolated staff account.')+'</p><form>'+(demo?'':'<input aria-label="Email" type="email" required autocomplete="off">')+'<input aria-label="Staff code or password" required autocomplete="off" type="password" '+(demo?'inputmode="numeric"':'')+' placeholder="'+(demo?'Staff code':'Password')+'"><button>Open roster</button></form></section>',{})
+ view.querySelector('#notice').textContent=message
+ const version=generation
+ view.querySelector('form').onsubmit=async e=>{
+  e.preventDefault()
+  const form=e.target,fields=[...form.querySelectorAll('input')].map(i=>i.value)
+  form.reset();form.querySelector('button').disabled=true
+  try{
+   if(demo&&fields[0]!=='2468')throw Error()
+   const rows=demo?['Margaret W.','Robert K.','James D.','Patricia L.'].map((label,i)=>({label,enrollment_id:i,site_name:'Harbor House'})):await api.login(...fields)
+   if(version!==generation)return
+   resetIdle();roster(rows)
+  }catch{if(version===generation)lock('Could not sign in. Try again.')}
+ }
+}
+function resetIdle(){clearTimeout(idle);idle=setTimeout(()=>lock('Locked after inactivity.'),90000)}
+function roster(rows){
+ const actions={lock:()=>lock()}
+ render('<div class="bar"><small>Resident support</small>'+button('lock','Lock tablet')+'</div><h1>Who’s practicing?</h1><p>'+(rows.length?'Confirm the person before handing over the tablet.':'No residents assigned.')+'</p>'+rows.map((_,i)=>button(i,'<b></b><span></span><small></small> ›','row')).join(''),actions)
+ view.querySelectorAll('.row').forEach((el,i)=>{
+  const r=rows[i]
+  el.querySelector('span').textContent=r.label;el.querySelector('small').textContent=r.site_name
+  el.querySelector('b').textContent=r.label.split(' ').map(w=>w[0]).join('').slice(0,2)
+  actions[i]=()=>confirmResident(r,rows)
+ })
+}
+function confirmResident(r,rows){
+ render('<section><small>Confirm privately</small><h1></h1><strong></strong><p>Check the resident’s identity and ask if they want to practice. Hand over the tablet after confirming.</p>'+button('go','Confirm and hand over','')+button('back','Choose someone else')+'</section>',{back:()=>roster(rows),go:async()=>{
+  const version=generation
+  view.querySelector('[data-do=back]').disabled=true
+  device=demo?'demo':api.device
+  const id=demo?'example':await api.start(r.enrollment_id,device)
+  if(version!==generation)return
+  if(!id)throw Error()
+  token=id
+  const input=demo?Planner.fixture(r.enrollment_id):await api.lesson(id,device)
+  if(version!==generation)return
+  const blocks=Planner.plan(input,r.enrollment_id)
+  if(api&&!await api.valid(id,device))throw Error()
+  if(version!==generation)return
+  expiry=setTimeout(()=>lock('Session ended.'),600000)
+  if(api)polling=setInterval(async()=>{
+   const ok=await api.valid(id,device).catch(()=>false)
+   if(version===generation&&!ok)lock('Access ended.')
+  },10000)
+  render('<section><small>Today’s lesson</small><h1>Ready to practice?</h1><p>'+blocks.length+' activities · One example per block.</p><div style="margin-bottom:20px;text-align:left">'+blocks.map((b,i)=>'<div style="padding:8px;border-bottom:1px solid #deeae6">'+(i+1)+'. '+Planner.examples[b.exerciseId][0]+'</div>').join('')+'</div>'+button('begin','Start practice','big')+button('stop','Stop','stop')+'</section>',{begin:async()=>{
+   if(api&&!await api.valid(id,device))throw Error()
+   if(version===generation)practice(blocks,0)
+  },stop:()=>lock()})
+ }})
+ view.querySelector('h1').textContent=r.label;view.querySelector('strong').textContent=r.site_name
+}
+function practice(blocks,i){
+ const block=blocks[i]
+ const [name,icon,question,hint,answer]=Planner.examples[block.exerciseId]
+ const say=text=>{if(window.speechSynthesis){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(text))}}
+ const last=i===blocks.length-1
+ render('<section><small>'+name+' · '+(i+1)+' of '+blocks.length+'</small><div class="icon" aria-hidden="true">'+icon+'</div><h1>'+question+'</h1><p aria-live="polite">Take your time.</p>'+button('next',last?'Finish':'Next activity','big')+button('hint','Give me a hint')+button('repeat','Repeat prompt')+button('stop','Stop','stop')+'</section>',{
+ next:async()=>{
+  if(last)return lock('Preview finished. Thank you!','finished')
+  const version=generation
+  if(api&&!await api.valid(token,device))throw Error()
+  if(version===generation)practice(blocks,i+1)
+ },
+ repeat:()=>say(question),
+ hint:el=>{const text=el.dataset.shown?answer:hint;view.querySelector('p').textContent=text;say(text);el.textContent=el.dataset.shown?'Repeat answer':'Show answer';el.dataset.shown='yes'},
+ stop:()=>lock()})
+ say(question)
+}
+for(const type of ['pointerdown','keydown'])addEventListener(type,e=>{if(e.key==='Escape')lock();else if(!view.querySelector('form'))resetIdle()})
+document.addEventListener('visibilitychange',()=>{if(document.hidden)lock()})
+addEventListener('pagehide',()=>lock())
+addEventListener('pageshow',e=>{if(e.persisted)lock()})
+lock()
+</script></html>
