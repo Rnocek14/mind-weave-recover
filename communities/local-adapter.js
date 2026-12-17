@@ -30,6 +30,7 @@
   },
   start:enrollment=>rpc('start',{enrollment,device}),
   lesson:token=>rpc('lesson',{token,device}),
+  save:(token,slot,trial,game,item,result)=>rpc("attempt",{token,device,slot,trial,game,item,result}),
   valid:async token=>Boolean(await rpc('lesson',{token,device})),
   async end(token,unused,result){
    epoch++

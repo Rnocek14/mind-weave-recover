@@ -21,11 +21,17 @@ module.exports=async function tablet({roster,start,check,x,login,a,db,lesson}){
  await page.goto(url)
  await enter('0000');await see('Could not sign in. Try again.')
  await enter();await see('Margaret W.')
- await page.getByText('Robert K.').click();await click('Choose someone else')
- await page.getByText('Margaret W.').click();await click('Confirm and hand over')
+ await page.getByText('Margaret W.').click();await click('Choose someone else')
+ await page.getByText('Robert K.').click();await click('Confirm and hand over')
  assert(!/Margaret|Robert|Harbor/.test(await page.locator('body').innerText()))
  await click('Start practice');await click('Give me a hint');await click('Show answer');await see('Comb')
- await click('Next activity');await click('Next activity');await click('Next activity');await click('Finish');await locked()
+ for(let k=1;k<4;k++){
+  if(await page.locator('.photo').count()){
+   for(let i=0;i<3;i++){await click('Show word');await click(i===2?'Continue':'Next picture')}
+  }else await click('Next activity')
+ }
+ if(await page.getByText('Finish',{exact:true}).count())await click('Finish')
+ await locked()
  await enter();await page.clock.fastForward(91000);await locked()
  await page.setViewportSize({width:390,height:844})
  await enter();assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))

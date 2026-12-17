@@ -10,6 +10,9 @@ button:hover{filter:brightness(.94)}button:focus-visible,input:focus{outline:4px
 .light{background:#e8f3ef;color:#105c50}.big{font-size:29px;min-height:92px}.row{display:flex;align-items:center;text-align:left;gap:16px;background:white;color:inherit;border-color:#d6e5df;padding:20px}.row span{flex:1}.row b{background:#dbefe9;color:#086858;border-radius:50%;padding:12px;font-size:18px}
 .bar{display:flex;align-items:center;justify-content:space-between;gap:12px}.bar button{width:auto}.icon{font-size:clamp(84px,17vh,150px);line-height:1.28}.stop{background:#fff4eb;color:#944324}#notice{color:#8d4315}#notice:empty{display:none}
 @media(max-width:510px){.row{padding:16px;gap:9px}.row small{display:none}header{font-size:16px}main{padding-top:8px}.bar button{padding:10px}section{padding:20px}}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.choice{background:#edf6f3;color:#124940;padding:8px;font-size:clamp(18px,4vw,26px)}
+.choice img,.photo{width:100%;height:clamp(115px,24vh,245px);object-fit:contain;border-radius:12px;display:block}
 </style>
 <header>NeuroSpark Communities <small id="mode">Lesson preview · Fictional data</small></header>
 <main id="view"></main>
@@ -21,7 +24,10 @@ const demo=!api
 if(api)document.querySelector('#mode').textContent='Isolated test'
 let generation=0, expiry=0, idle=0, token=null, device=null, polling=false
 const button=(action,title,style='light')=>'<button type="button" class="'+style+'" data-do="'+action+'">'+title+'</button>'
+let dispose
+function clearGame(){const unmount=dispose;dispose=null;unmount?.()}
 function render(content,actions){
+ clearGame()
  view.innerHTML=content
  const heading=view.querySelector('h1')
  heading.tabIndex=-1;heading.focus()
@@ -86,7 +92,7 @@ function confirmResident(r,rows){
    const ok=await api.valid(id,device).catch(()=>false)
    if(version===generation&&!ok)lock('Access ended.')
   },10000)
-  render('<section><small>Today’s lesson</small><h1>Ready to practice?</h1><p>'+blocks.length+' activities · One example per block.</p><div style="margin-bottom:20px;text-align:left">'+blocks.map((b,i)=>'<div style="padding:8px;border-bottom:1px solid #deeae6">'+(i+1)+'. '+Planner.examples[b.exerciseId][0]+'</div>').join('')+'</div>'+button('begin','Start practice','big')+button('stop','Stop','stop')+'</section>',{begin:async()=>{
+  render('<section><small>Today’s lesson</small><h1>Ready to practice?</h1><p>'+blocks.length+' activities · Picture and sound practice have three rounds each. Other activities are examples.</p><div style="margin-bottom:20px;text-align:left">'+blocks.map((b,i)=>'<div style="padding:8px;border-bottom:1px solid #deeae6">'+(i+1)+'. '+Planner.examples[b.exerciseId][0]+'</div>').join('')+'</div>'+button('begin','Start practice','big')+button('stop','Stop','stop')+'</section>',{begin:async()=>{
    if(api&&!await api.valid(id,device))throw Error()
    if(version===generation)practice(blocks,0)
   },stop:()=>lock()})
@@ -95,6 +101,30 @@ function confirmResident(r,rows){
 }
 function practice(blocks,i){
  const block=blocks[i]
+ if(['minimal-pairs','photo-naming'].includes(block.exerciseId)){
+  clearGame()
+  view.onclick=null
+  view.replaceChildren()
+  const current=generation,session=token
+  const exit=error=>{if(current===generation)lock(error?'Practice interrupted. Ask staff for help.':'')}
+  const finish=async()=>{
+   if(current!==generation)return
+   clearGame()
+   try{
+    if(api&&!await api.valid(session,device))throw Error()
+    if(current!==generation)return
+    if(i+1===blocks.length)lock('Preview finished. Thank you!','finished')
+    else practice(blocks,i+1)
+   }catch{exit(true)}
+  }
+  const save=async(trial,item,outcome)=>{
+   if(current!==generation)throw Error()
+   if(api&&!await api.save(session,i,trial,block.exerciseId,item,outcome))throw Error()
+   if(current!==generation)throw Error()
+  }
+  dispose=Planner.mount(view,{slug:block.exerciseId,level:block.adaptations.startDifficulty,save,finish,exit})
+  return
+ }
  const [name,icon,question,hint,answer]=Planner.examples[block.exerciseId]
  const say=text=>{if(window.speechSynthesis){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(text))}}
  const last=i===blocks.length-1
