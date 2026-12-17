@@ -22,6 +22,34 @@ const view=document.querySelector('#view')
 const api=window.communityTestAdapter
 const demo=!api
 if(api)document.querySelector('#mode').textContent='Isolated test'
+let participation=[],reviews=[]
+// Fictional offline examples only. Never write a name, recording or transcript to storage.
+const demoSessions=[]
+let currentDemo=null
+function demoAdjustment(id){
+ const pairs=demoSessions.filter(s=>s.id===id&&s.finished).map(s=>s.items.filter(r=>r.exercise==='minimal-pairs'&&r.outcome!=='skipped')).filter(v=>v.length===3).slice(-2)
+ if(pairs.length!==2)return 0
+ const scores=pairs.map(v=>v.filter(t=>t.outcome==='matched').length)
+ return scores.every(v=>v===3)?1:scores.every(v=>v<=1)?-1:0
+}
+function demoReports(rows){
+ for(const s of demoSessions){
+  const row=rows.find(v=>v.enrollment_id===s.id)
+  const stats=participation.find(v=>v.enrollment===s.id)
+  const active=s.items.some(v=>v.outcome!=='skipped')
+  if(active)stats.practice_days=Math.max(1,stats.practice_days)
+  if(s.finished&&active)stats.finishes++
+  if(!s.finished)stats.interruptions++
+  if(!s.finished)continue
+  const details=[]
+  for(const item of s.items){
+   const prior=details.find(v=>v.exercise===item.exercise&&v.outcome===item.outcome)
+   if(prior)prior.events++
+   else details.push({...item,label:row.label,site:row.site_name,closed:s.closed,events:1})
+  }
+  reviews.unshift(...details)
+ }
+}
 let generation=0, expiry=0, idle=0, token=null, device=null, polling=false
 const button=(action,title,style='light')=>'<button type="button" class="'+style+'" data-do="'+action+'">'+title+'</button>'
 let dispose
@@ -42,7 +70,11 @@ function render(content,actions){
  }
 }
 function lock(message='',outcome='stopped'){
- generation++
+ generation++;participation=[];reviews=[]
+ if(demo&&currentDemo){
+  demoSessions.push({...currentDemo,finished:outcome==='finished',closed:new Date().toISOString()})
+  currentDemo=null
+ }
  const previous=token
  token=null;clearTimeout(idle);clearTimeout(expiry);clearInterval(polling)
  window.speechSynthesis?.cancel()
@@ -58,20 +90,45 @@ function lock(message='',outcome='stopped'){
    if(demo&&fields[0]!=='2468')throw Error()
    const rows=demo?['Margaret W.','Robert K.','James D.','Patricia L.'].map((label,i)=>({label,enrollment_id:i,site_name:'Harbor House'})):await api.login(...fields)
    if(version!==generation)return
+   const [summary,history]=demo?[rows.map((row,i)=>({enrollment:i,practice_days:[4,2,0,3][i],finishes:[5,2,0,3][i],interruptions:[1,0,0,1][i]})),[
+    {label:'Margaret W.',site:'Harbor House',closed:null,exercise:'minimal-pairs',outcome:'matched',events:2},
+    {label:'Margaret W.',site:'Harbor House',closed:null,exercise:'minimal-pairs',outcome:'other',events:1},
+    {label:'Margaret W.',site:'Harbor House',closed:null,exercise:'photo-naming',outcome:'hint_reveal',events:2}
+   ]]:await Promise.all([api.stats(),api.review()])
+   if(version!==generation)return
+   participation=summary;reviews=history
+   if(demo)demoReports(rows)
    resetIdle();roster(rows)
   }catch{if(version===generation)lock('Could not sign in. Try again.')}
  }
 }
 function resetIdle(){clearTimeout(idle);idle=setTimeout(()=>lock('Locked after inactivity.'),90000)}
 function roster(rows){
- const actions={lock:()=>lock()}
- render('<div class="bar"><small>Resident support</small>'+button('lock','Lock tablet')+'</div><h1>Who’s practicing?</h1><p>'+(rows.length?'Confirm the person before handing over the tablet.':'No residents assigned.')+'</p>'+rows.map((_,i)=>button(i,'<b></b><span></span><small></small> ›','row')).join(''),actions)
+ const actions={lock:()=>lock(),review:()=>review(rows)}
+ render('<div class="bar"><small>Resident support</small>'+button('lock','Lock tablet')+'</div><h1>'+(rows.length?'Who’s practicing?':'Clinical review')+'</h1>'+(reviews.length?button('review','Review finished sessions'):'')+'<p>'+(rows.length?'Confirm the person before handing over the tablet.':(reviews.length?'Assigned residents · last 30 days':'No residents assigned.'))+'</p>'+(rows.length?'<small>Last 7 days · '+(demo?'Fictional baseline plus this visit':'Practice days exclude skipped items')+'</small>':'')+rows.map((_,i)=>button(i,'<b></b><span></span><small></small> ›','row')).join(''),actions)
  view.querySelectorAll('.row').forEach((el,i)=>{
   const r=rows[i]
   el.querySelector('span').textContent=r.label;el.querySelector('small').textContent=r.site_name
+  const stats=participation.find(item=>item.enrollment===r.enrollment_id)
+  if(stats){
+   const line=document.createElement('div')
+   line.style='font-size:15px;font-weight:450;margin-top:4px'
+   line.textContent=stats.practice_days+' practice days · '+stats.finishes+' finished · '+stats.interruptions+' interrupted'
+   el.querySelector('span').append(line)
+  }
   el.querySelector('b').textContent=r.label.split(' ').map(w=>w[0]).join('').slice(0,2)
   actions[i]=()=>confirmResident(r,rows)
  })
+}
+function review(rows){
+ render('<div class="bar">'+button('back','Back')+button('lock','Lock tablet')+'</div><h1>Finished sessions</h1><p>Last 30 days · '+(demo?'Fictional examples. ':'')+'Hints and reveals are unscored.</p><div id="reviews"></div>',{back:()=>roster(rows),lock:()=>lock()})
+ const titles={matched:'Matched',other:'Other choice',skipped:'Skipped',hint_reveal:'Revealed after hint',reveal:'Word revealed'}
+ for(const r of reviews){
+  const line=document.createElement('div')
+  line.className='row'
+  line.textContent=[r.label,r.site,r.closed?new Date(r.closed).toLocaleString():'Example',Planner.examples[r.exercise]?.[0],titles[r.outcome],r.events].join(' · ')
+  view.querySelector('#reviews').append(line)
+ }
 }
 function confirmResident(r,rows){
  render('<section><small>Confirm privately</small><h1></h1><strong></strong><p>Check the resident’s identity and ask if they want to practice. Hand over the tablet after confirming.</p>'+button('go','Confirm and hand over','')+button('back','Choose someone else')+'</section>',{back:()=>roster(rows),go:async()=>{
@@ -85,6 +142,11 @@ function confirmResident(r,rows){
   const input=demo?Planner.fixture(r.enrollment_id):await api.lesson(id,device)
   if(version!==generation)return
   const blocks=Planner.plan(input,r.enrollment_id)
+  const adjustment=demo?demoAdjustment(r.enrollment_id):await api.adjustment(id)
+  if(version!==generation)return
+  for(const block of blocks)if(block.exerciseId==='minimal-pairs'&&!input.severe&&!(adjustment>0&&(input.readiness.fatigue_limited_practice||input.readiness.fatigue_rating>=4))){
+   block.adaptations.startDifficulty=Math.min(10,Math.max(1,block.adaptations.startDifficulty+adjustment))
+  }
   if(api&&!await api.valid(id,device))throw Error()
   if(version!==generation)return
   expiry=setTimeout(()=>lock('Session ended.'),600000)
@@ -94,7 +156,9 @@ function confirmResident(r,rows){
   },10000)
   render('<section><small>Today’s lesson</small><h1>Ready to practice?</h1><p>'+blocks.length+' activities · Picture and sound practice have three rounds each. Other activities are examples.</p><div style="margin-bottom:20px;text-align:left">'+blocks.map((b,i)=>'<div style="padding:8px;border-bottom:1px solid #deeae6">'+(i+1)+'. '+Planner.examples[b.exerciseId][0]+'</div>').join('')+'</div>'+button('begin','Start practice','big')+button('stop','Stop','stop')+'</section>',{begin:async()=>{
    if(api&&!await api.valid(id,device))throw Error()
-   if(version===generation)practice(blocks,0)
+   if(version!==generation)return
+   if(demo)currentDemo={id:r.enrollment_id,items:[]}
+   practice(blocks,0)
   },stop:()=>lock()})
  }})
  view.querySelector('h1').textContent=r.label;view.querySelector('strong').textContent=r.site_name
@@ -117,12 +181,19 @@ function practice(blocks,i){
     else practice(blocks,i+1)
    }catch{exit(true)}
   }
-  const save=async(trial,item,outcome)=>{
+  const issue=async(trial,item,fallback)=>{
    if(current!==generation)throw Error()
-   if(api&&!await api.save(session,i,trial,block.exerciseId,item,outcome))throw Error()
+   const side=api?await api.prompt(session,i,trial,block.exerciseId,item):fallback
+   if(current!==generation)throw Error()
+   return side
+  }
+  const save=async(trial,choice,outcome)=>{
+   if(current!==generation)throw Error()
+   if(demo)currentDemo.items.push({exercise:block.exerciseId,outcome})
+   if(api&&(await api.answer(session,i,trial,choice))!==outcome)throw Error()
    if(current!==generation)throw Error()
   }
-  dispose=Planner.mount(view,{slug:block.exerciseId,level:block.adaptations.startDifficulty,save,finish,exit})
+  dispose=Planner.mount(view,{slug:block.exerciseId,level:block.adaptations.startDifficulty,issue,save,finish,exit})
   return
  }
  const [name,icon,question,hint,answer]=Planner.examples[block.exerciseId]

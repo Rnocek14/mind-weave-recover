@@ -1,7 +1,7 @@
 const {JSDOM}=require('jsdom')
 const assert=require('node:assert/strict')
 const html=require('node:fs').readFileSync(__dirname+'/Communities-Preview.html','utf8')
-module.exports=async function({roster,start,check,x,login,a,db,lesson,save}){
+module.exports=async function({roster,start,check,x,login,a,db,lesson,save,prompt,answer,stats,review,adjustment}){
  const {window:w}=new JSDOM(html,{runScripts:'outside-only'})
  const d=w.document
  const wait=()=>new Promise(r=>setTimeout(r,45))
@@ -15,21 +15,36 @@ module.exports=async function({roster,start,check,x,login,a,db,lesson,save}){
   await click('Open roster')
  }
  const locked=()=>{assert.match(d.body.querySelector('main').textContent,/Staff sign-in/);assert.doesNotMatch(d.body.textContent.split('const view=')[0],/Robert|Margaret/)}
- let spoken=''
+ let spoken='',starts=0,stops=0
+ w.SpeechRecognition=class{
+  start(){starts++;this.onstart();const result=[{transcript:'Synthetic response',confidence:.7}];result.isFinal=true;this.onresult({results:[result]})}
+  stop(){stops++}
+ }
  w.SpeechSynthesisUtterance=class{constructor(text){this.text=text}}
  w.speechSynthesis={speak:u=>{spoken=u.text},cancel:()=>{}}
  const photos=async()=>{
   for(let i=0;i<3;i++){
    assert.match(d.querySelector('img.photo').src,/^data:image/)
-   if(!i)await click('First letter')
-   await click('Show word');await click(i===2?'Continue':'Next picture')
+   if(!i){
+    const before=starts
+    await click('Try voice input')
+    assert.equal(starts,before)
+    await click('Listen once')
+    assert.match(d.querySelector('main').textContent,/synthetic response/)
+    await click('First letter')
+   }
+   const oldStops=stops
+   await click('Show word')
+   if(i===0)assert(stops>oldStops)
+   assert(!d.querySelector('main').textContent.includes('synthetic response'))
+   await click(i===2?'Continue':'Next picture')
   }
  }
  const js=d.querySelector('script').textContent
  try{
  w.eval(js)
  await enter('bad');locked()
- await enter('2468');await click('Margaret');await click('Choose someone else')
+ await enter('2468');await click('Review finished');assert.match(d.querySelector('main').textContent,/Revealed after hint/);await click('Back');await click('Margaret');await click('Choose someone else')
  await click('Robert');await click('Confirm and hand over')
  assert(!d.querySelector('main').textContent.includes('Robert'))
  await click('Start practice');await click('hint');await click('Show answer');assert.match(d.querySelector('main').textContent,/Comb/)
@@ -39,7 +54,7 @@ module.exports=async function({roster,start,check,x,login,a,db,lesson,save}){
  }
  if(!d.querySelector('form'))await click('Finish')
  locked()
- await enter('2468');await click('Margaret');await click('Confirm');await click('Start practice')
+ await enter('2468');await click('Review finished');assert.match(d.querySelector('main').textContent,/Robert K./);await click('Back');await click('Margaret');await click('Confirm');await click('Start practice')
  for(let i=0;i<3;i++){
   const buttons=[...d.querySelectorAll('.choice')]
   assert.equal(buttons.length,2)
@@ -61,7 +76,7 @@ module.exports=async function({roster,start,check,x,login,a,db,lesson,save}){
  let poll,timeout;const realTimeout=w.setTimeout.bind(w)
  w.setInterval=fn=>{poll=fn}
  w.setTimeout=(fn,ms)=>{if(ms===90000)timeout=fn;else return realTimeout(fn,ms)}
- w.communityTestAdapter={device:x,login:roster,start,lesson,save,valid:check,end:async(h,d,r)=>h&&check(h,d,r)}
+ w.communityTestAdapter={device:x,login:roster,start,lesson,prompt,answer,stats,review,adjustment,valid:check,end:async(h,d,r)=>h&&check(h,d,r)}
  w.eval(js)
  await enter('fake');assert(!d.querySelector('main').textContent.includes('Margaret'))
  timeout();locked()

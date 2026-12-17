@@ -30,7 +30,11 @@
   },
   start:enrollment=>rpc('start',{enrollment,device}),
   lesson:token=>rpc('lesson',{token,device}),
-  save:(token,slot,trial,game,item,result)=>rpc("attempt",{token,device,slot,trial,game,item,result}),
+  prompt:(token,slot,trial,game,item)=>rpc('prompt',{token,device,slot,trial,game,item}),
+  answer:(token,slot,trial,choice)=>rpc('answer',{token,device,slot,trial,choice}),
+  adjustment:token=>rpc('adjustment',{token,device}),
+  stats:()=>rpc('participation',{}),
+  review:()=>rpc('review',{}),
   valid:async token=>Boolean(await rpc('lesson',{token,device})),
   async end(token,unused,result){
    epoch++

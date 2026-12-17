@@ -2,7 +2,7 @@ const {chromium}=require('playwright')
 const assert=require('node:assert/strict')
 const path=require('node:path')
 const {pathToFileURL}=require('node:url')
-module.exports=async function tablet({roster,start,check,x,login,a,db,lesson}){
+module.exports=async function tablet({roster,start,check,x,login,a,db,lesson,stats,review,adjustment}){
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined})
  try{
  const page=await browser.newPage({viewport:{width:820,height:1080}})
@@ -41,7 +41,8 @@ module.exports=async function tablet({roster,start,check,x,login,a,db,lesson}){
  await page.exposeFunction('roster',roster)
  await page.exposeFunction('start',start);await page.exposeFunction('lesson',lesson)
  await page.exposeFunction('check',check)
- await page.addInitScript(device=>{window.communityTestAdapter={device,lesson:(...args)=>window.lesson(...args),login:()=>window.roster(),start:(...args)=>window.start(...args),valid:(...args)=>window.check(...args),end:async(t,d,r)=>t&&window.check(t,d,r)}},x)
+ for(const [n,f] of Object.entries({stats,review,adjustment}))await page.exposeFunction(n,f)
+ await page.addInitScript(device=>{window.communityTestAdapter={device,stats:()=>window.stats(),review:()=>window.review(),adjustment:t=>window.adjustment(t),lesson:(...args)=>window.lesson(...args),login:()=>window.roster(),start:(...args)=>window.start(...args),valid:(...args)=>window.check(...args),end:async(t,d,r)=>t&&window.check(t,d,r)}},x)
  await page.reload();await enter('synthetic');await see('Robert K.')
  assert(!/Pat S|Margaret/.test(await page.locator('body').innerText()))
  await page.getByText('Robert K.').click();await click('Confirm and hand over');await click('Start practice')
