@@ -28,6 +28,21 @@
    bearer=response.access_token
    return rpc('roster',{})
   },
+  async synthesize(payload,signal){
+   if(!bearer)throw Error('Locked')
+   const response=await fetch(origin+'/functions/v1/text-to-speech-stream',{
+    method:'POST',headers:{'Content-Type':'application/json',apikey:key,Authorization:'Bearer '+bearer},
+    credentials:'omit',cache:'no-store',redirect:'error',body:JSON.stringify(payload),
+    signal:AbortSignal.any([signal,AbortSignal.timeout(5000)])
+   })
+   if(!response.ok)throw Error('Audio unavailable')
+   return response.blob()
+  },
+  management:()=>Promise.all(['directory','plans','inbox'].map(name=>rpc(name,{}))),
+  roster:()=>rpc('roster',{}),
+  manage:(entry,action)=>rpc('manage',{entry,action}),
+  plan:(enrollment,mode)=>rpc('plan',{enrollment,mode}),
+  accept:invitation=>rpc('accept',{invitation}),
   start:enrollment=>rpc('start',{enrollment,device}),
   lesson:token=>rpc('lesson',{token,device}),
   prompt:(token,slot,trial,game,item)=>rpc('prompt',{token,device,slot,trial,game,item}),

@@ -138,6 +138,9 @@ import { SessionPauseControl } from "@/components/SessionPauseControl";
 import { TrialReportControl } from "@/components/TrialReportControl";
 import { useAuth } from "@/hooks/useAuth";
 
+import { communitiesPreview } from "./communities/previewFlag";
+const CommunitiesPreview = import.meta.env.DEV ? lazy(() => import("./communities/CommunitiesPreview")) : null;
+
 const queryClient = new QueryClient();
 
 // Wrapper component to access auth and profile context
@@ -280,6 +283,7 @@ const App = () => (
                   <Route path="/clinician/trial/enroll/:profileId" element={<AppLayout><ClinicianProtectedRoute><ClinicianTrialEnroll /></ClinicianProtectedRoute></AppLayout>} />
                   
                   {/* Admin routes - with header */}
+                  {communitiesPreview && CommunitiesPreview && <Route path="/admin/communities" element={<AdminProtectedRoute><CommunitiesPreview /></AdminProtectedRoute>} />}
                   <Route path="/admin" element={<AppLayout><Admin /></AppLayout>} />
                   <Route path="/admin/pipeline" element={<AppLayout><AdminProtectedRoute><AdminPipeline /></AdminProtectedRoute></AppLayout>} />
                   <Route path="/admin/analytics" element={<AppLayout><AdminProtectedRoute><ParserAnalytics /></AdminProtectedRoute></AppLayout>} />

@@ -13,6 +13,20 @@ button:hover{filter:brightness(.94)}button:focus-visible,input:focus{outline:4px
 .choices{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .choice{background:#edf6f3;color:#124940;padding:8px;font-size:clamp(18px,4vw,26px)}
 .choice img,.photo{width:100%;height:clamp(115px,24vh,245px);object-fit:contain;border-radius:12px;display:block}
+article{padding:18px 22px;background:white;border:1px solid #d6e5df;border-radius:20px;margin:12px 0}
+.status{font-size:16px;color:#42645f;margin:3px 0 8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:8px}
+.grid button{font-size:17px;min-height:52px;padding:10px}
+h2{font-size:24px;margin:26px 0 8px}
+.scene .flex,.scene .inline-flex,.scene button{display:flex;align-items:center;justify-content:center;gap:8px}
+.scene .justify-between{justify-content:space-between}
+.scene .relative{position:relative}.scene .absolute{position:absolute}.scene .overflow-hidden{overflow:hidden}
+.scene .inset-x-0{left:0;right:0;background:#4aa9c6}.scene .bottom-0{bottom:0}
+.scene .h-64{height:clamp(150px,27vh,250px)}.scene img{max-height:clamp(135px,23vh,218px);max-width:100%}
+.scene .grid{display:grid;grid-template-columns:1fr 1fr}
+.scene button.w-12{width:54px;padding:5px}.scene svg{width:24px;height:24px;flex:none}
+.scene [role=status]{min-height:32px}.scene p{margin:4px}.scene h2{margin:6px}
+.scene .flex-wrap{flex-wrap:wrap}.scene button{min-height:52px;padding:12px}
 </style>
 <header>NeuroSpark Communities <small id="mode">Lesson preview · Fictional data</small></header>
 <main id="view"></main>
@@ -36,6 +50,7 @@ function demoReports(rows){
  for(const s of demoSessions){
   const row=rows.find(v=>v.enrollment_id===s.id)
   const stats=participation.find(v=>v.enrollment===s.id)
+  if(!row||!stats)continue
   const active=s.items.some(v=>v.outcome!=='skipped')
   if(active)stats.practice_days=Math.max(1,stats.practice_days)
   if(s.finished&&active)stats.finishes++
@@ -70,7 +85,7 @@ function render(content,actions){
  }
 }
 function lock(message='',outcome='stopped'){
- generation++;participation=[];reviews=[]
+ generation++;participation=[];reviews=[];directory=[];plans=[];inbox=[];site=''
  if(demo&&currentDemo){
   demoSessions.push({...currentDemo,finished:outcome==='finished',closed:new Date().toISOString()})
   currentDemo=null
@@ -79,23 +94,30 @@ function lock(message='',outcome='stopped'){
  token=null;clearTimeout(idle);clearTimeout(expiry);clearInterval(polling)
  window.speechSynthesis?.cancel()
  if(api)api.end(previous,device,outcome).catch(()=>{})
- render('<section><small>Shared tablet</small><h1>Staff sign-in</h1><p id="notice"></p><p>'+(demo?'Use code <strong>2468</strong> to explore with fictional residents. No recordings or saved scores.':'Use an isolated staff account.')+'</p><form>'+(demo?'':'<input aria-label="Email" type="email" required autocomplete="off">')+'<input aria-label="Staff code or password" required autocomplete="off" type="password" '+(demo?'inputmode="numeric"':'')+' placeholder="'+(demo?'Staff code':'Password')+'"><button>Open roster</button></form></section>',{})
+ render('<section><small>Shared tablet</small><h1>Staff sign-in</h1><p id="notice"></p><p>'+(demo?'Use code <strong>2468</strong> to explore with fictional residents. No recordings or saved scores.':'Use an isolated staff account.')+'</p><form>'+(demo?'':'<input aria-label="Email" type="email" required autocomplete="off">')+'<input aria-label="Staff code or password" required autocomplete="off" type="password" '+(demo?'inputmode="numeric"':'')+' placeholder="'+(demo?'Staff code':'Password')+'"><button type="button">Open roster</button></form></section>',{})
  view.querySelector('#notice').textContent=message
  const version=generation
- view.querySelector('form').onsubmit=async e=>{
-  e.preventDefault()
-  const form=e.target,fields=[...form.querySelectorAll('input')].map(i=>i.value)
+ const form=view.querySelector('form')
+ const loginButton=form.querySelector('button')
+ form.onsubmit=e=>e.preventDefault()
+ form.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();loginButton.click()}}
+ loginButton.onclick=async()=>{
+  if(!form.checkValidity()||version!==generation)return
+  const fields=[...form.querySelectorAll('input')].map(i=>i.value)
   form.reset();form.querySelector('button').disabled=true
   try{
    if(demo&&fields[0]!=='2468')throw Error()
-   const rows=demo?['Margaret W.','Robert K.','James D.','Patricia L.'].map((label,i)=>({label,enrollment_id:i,site_name:'Harbor House'})):await api.login(...fields)
+   const rows=demo?demoRoster():await api.login(...fields)
    if(version!==generation)return
-   const [summary,history]=demo?[rows.map((row,i)=>({enrollment:i,practice_days:[4,2,0,3][i],finishes:[5,2,0,3][i],interruptions:[1,0,0,1][i]})),[
+   const [summary,history]=demo?[rows.map(({enrollment_id:i})=>({enrollment:i,practice_days:[4,2,0,3][i]||0,finishes:[5,2,0,3][i]||0,interruptions:[1,0,0,1][i]||0})),[
     {label:'Margaret W.',site:'Harbor House',closed:null,exercise:'minimal-pairs',outcome:'matched',events:2},
     {label:'Margaret W.',site:'Harbor House',closed:null,exercise:'minimal-pairs',outcome:'other',events:1},
     {label:'Margaret W.',site:'Harbor House',closed:null,exercise:'photo-naming',outcome:'hint_reveal',events:2}
    ]]:await Promise.all([api.stats(),api.review()])
    if(version!==generation)return
+   const data=await managementData()
+   if(version!==generation)return
+   ;[directory,plans,inbox]=data
    participation=summary;reviews=history
    if(demo)demoReports(rows)
    resetIdle();roster(rows)
@@ -103,9 +125,108 @@ function lock(message='',outcome='stopped'){
  }
 }
 function resetIdle(){clearTimeout(idle);idle=setTimeout(()=>lock('Locked after inactivity.'),90000)}
+const residents=['Margaret W.','Robert K.','James D.','Patricia L.','Evelyn T.','Joseph B.','Louise C.']
+const directorySeed=[...residents,'Alex R.','Dana E.'].map((label,entry)=>({
+ entry,label,kind:entry<7?'resident':'staff',state:entry<4||entry===5?'enrolled':'available',
+ site_name:[5,6,8].includes(entry)?'Meadow Ridge':'Harbor House'
+}))
+const choices={scenes:['functional-scenes'],pictures:['photo-naming'],sounds:['minimal-pairs'],both:['photo-naming','minimal-pairs'],pause:[]}
+const demoPlans=new Map([[5,'scenes']])
+let directory=[],plans=[],inbox=[],site=''
+function demoRoster(){
+ return directorySeed.filter(r=>r.state==='enrolled').map(r=>({...r,enrollment_id:r.entry}))
+}
+function demoInput(id){
+ const input=Planner.fixture(id%4)
+ input.enrollment=id
+ if(demoPlans.has(id))input.approved=choices[demoPlans.get(id)]
+ return input
+}
+async function managementData(){
+ if(demo)return [directorySeed,demoRoster().map(r=>({...r,enrollment:r.entry,approved:demoInput(r.entry).approved})),[]]
+ return api.management?api.management():[[],[],[]]
+}
+function manageView(rows){
+ const siteKey=r=>r.site_id||r.site_name
+ const names=new Map([...directory,...plans].map(r=>[siteKey(r),r.site_name]))
+ const sites=[...names.keys()]
+ if(!sites.includes(site))site=sites[0]
+ const actions={back:()=>roster(rows),lock:()=>lock()}
+ const version=generation
+ const records=[]
+ function action(label,change){
+  const key='action'+Object.keys(actions).length
+  actions[key]=()=>{
+   render('<section><small>Confirm change</small><h1></h1><p></p>'+button('apply','Confirm change','')+button('cancel','Cancel')+'</section>',{
+    cancel:()=>manageView(rows),
+    apply:async()=>{
+     view.querySelector('[data-do=cancel]').disabled=true
+     await change()
+     const next=demo?demoRoster():await api.roster()
+     const data=await managementData()
+     if(version!==generation)return
+     ;[directory,plans,inbox]=data
+     if(!demo){const metrics=await api.stats();if(version!==generation)return;participation=metrics}
+     if(version===generation)manageView(next)
+    }
+   })
+   view.querySelector('h1').textContent=label
+   view.querySelector('p').textContent=demo?'Fictional example only. No messages will be sent.':'The change takes effect immediately. Ending enrollment or changing a plan closes active practice.'
+  }
+  return button(key,label)
+ }
+ const tabs=sites.map((name,i)=>{
+  actions['site'+i]=()=>{site=name;manageView(rows)}
+  return button('site'+i,'',name===site?'':'light')
+ }).join('')
+ function card(label,status,buttons){
+  records.push([label,status])
+  return '<article><strong></strong><div class="status"></div><div class="grid">'+buttons+'</div></article>'
+ }
+ let content=''
+ for(const invite of inbox)content+=card(invite.site_name,invite.duty,action('Accept invitation',()=>api.accept(invite.invitation)))
+ for(const kind of ['resident','staff']){
+  const group=directory.filter(r=>siteKey(r)===site&&r.kind===kind)
+  if(!group.length)continue
+  content+='<h2>'+(kind==='resident'?'Resident enrollment':'Staff access')+'</h2>'
+  for(const row of group){
+   const options=kind==='resident'?(row.state==='enrolled'?[['End enrollment','end']]:[['Enroll resident','enroll']]):
+    row.state==='available'?[['Invite support','support'],['Invite clinician','observer']]:
+    row.state==='invited'?[['Cancel invitation','cancel']]:row.state==='lead'?[]:[['Revoke access','revoke']]
+   const controls=options.map(([title,mode])=>action(title,async()=>{
+    if(!demo)return api.manage(row.entry,mode)
+    row.state=({end:'available',enroll:'enrolled',cancel:'available',revoke:'available'})[mode]||'invited'
+    if(kind==='resident')demoPlans.set(row.entry,'pause')
+   })).join('')
+   content+=card(row.label,row.state,controls)
+  }
+ }
+ const assigned=plans.filter(p=>siteKey(p)===site)
+ if(assigned.length)content+='<h2>Assigned practice</h2><p>Choose activities for the next 30 days. Pause to stop practice access.</p>'
+ for(const p of assigned){
+  const controls=Object.entries({scenes:'Scenes',pictures:'Pictures',sounds:'Sounds',both:'Both',pause:'Pause'}).map(([key,title])=>action(title,()=>demo?demoPlans.set(p.enrollment,key):api.plan(p.enrollment,key))).join('')
+  const status=p.approved?.length?p.approved.map(k=>k==='functional-scenes'?'Everyday scenes':Planner.examples[k]?.[0]||k).join(', '):'Awaiting a plan'
+  content+=card(p.label,status+(p.until_at?' · expires '+new Date(p.until_at).toLocaleDateString():''),controls)
+ }
+ render('<div class="bar">'+button('back','Back to roster')+button('lock','Lock tablet')+'</div><h1>Site management</h1><p>Choose a site. Enroll residents from the approved directory, invite staff and review practice access.</p><div class="grid tabs">'+tabs+'</div>'+content,actions)
+ view.querySelectorAll('.tabs button').forEach((b,i)=>b.textContent=names.get(sites[i]))
+ view.querySelectorAll('article').forEach((el,i)=>{
+  el.querySelector('strong').textContent=records[i][0]
+  el.querySelector('.status').textContent=records[i][1]
+  el.querySelectorAll('button').forEach(b=>{
+   const before=actions[b.dataset.do]
+   actions[b.dataset.do]=()=>{
+    before()
+    view.querySelector('h1').textContent=b.textContent+' · '+records[i][0]
+    view.querySelector('small').textContent=names.get(site)||'Confirm change'
+   }
+  })
+ })
+}
 function roster(rows){
- const actions={lock:()=>lock(),review:()=>review(rows)}
- render('<div class="bar"><small>Resident support</small>'+button('lock','Lock tablet')+'</div><h1>'+(rows.length?'Who’s practicing?':'Clinical review')+'</h1>'+(reviews.length?button('review','Review finished sessions'):'')+'<p>'+(rows.length?'Confirm the person before handing over the tablet.':(reviews.length?'Assigned residents · last 30 days':'No residents assigned.'))+'</p>'+(rows.length?'<small>Last 7 days · '+(demo?'Fictional baseline plus this visit':'Practice days exclude skipped items')+'</small>':'')+rows.map((_,i)=>button(i,'<b></b><span></span><small></small> ›','row')).join(''),actions)
+ const hasAdmin=directory.length||plans.length||inbox.length
+ const actions={manage:()=>manageView(rows),lock:()=>lock(),review:()=>review(rows)}
+ render('<div class="bar"><small>Resident support</small>'+button('lock','Lock tablet')+'</div><h1>'+(rows.length?'Who’s practicing?':'Clinical review')+'</h1>'+(hasAdmin?button('manage','Manage sites'):'')+(reviews.length?button('review','Review finished sessions'):'')+'<p>'+(rows.length?'Confirm the person before handing over the tablet.':(reviews.length?'Assigned residents · last 30 days':'No residents assigned.'))+'</p>'+(rows.length?'<small>Last 7 days · '+(demo?'Fictional baseline plus this visit':'Practice days exclude skipped items')+'</small>':'')+rows.map((_,i)=>button(i,'<b></b><span></span><small></small> ›','row')).join(''),actions)
  view.querySelectorAll('.row').forEach((el,i)=>{
   const r=rows[i]
   el.querySelector('span').textContent=r.label;el.querySelector('small').textContent=r.site_name
@@ -117,6 +238,10 @@ function roster(rows){
    el.querySelector('span').append(line)
   }
   el.querySelector('b').textContent=r.label.split(' ').map(w=>w[0]).join('').slice(0,2)
+  if(demo&&!demoInput(r.enrollment_id).approved.length){
+   el.disabled=true
+   el.querySelector('span').append(' · Awaiting a plan')
+  }
   actions[i]=()=>confirmResident(r,rows)
  })
 }
@@ -139,9 +264,10 @@ function confirmResident(r,rows){
   if(version!==generation)return
   if(!id)throw Error()
   token=id
-  const input=demo?Planner.fixture(r.enrollment_id):await api.lesson(id,device)
+  const input=demo?demoInput(r.enrollment_id):await api.lesson(id,device)
   if(version!==generation)return
-  const blocks=Planner.plan(input,r.enrollment_id)
+  const scenes=input.enrollment===r.enrollment_id&&input.approved?.length===1&&input.approved[0]==='functional-scenes'
+  const blocks=scenes?[{exerciseId:'functional-scenes',adaptations:{startDifficulty:1}}]:Planner.plan(input,r.enrollment_id)
   const adjustment=demo?demoAdjustment(r.enrollment_id):await api.adjustment(id)
   if(version!==generation)return
   for(const block of blocks)if(block.exerciseId==='minimal-pairs'&&!input.severe&&!(adjustment>0&&(input.readiness.fatigue_limited_practice||input.readiness.fatigue_rating>=4))){
@@ -154,7 +280,7 @@ function confirmResident(r,rows){
    const ok=await api.valid(id,device).catch(()=>false)
    if(version===generation&&!ok)lock('Access ended.')
   },10000)
-  render('<section><small>Today’s lesson</small><h1>Ready to practice?</h1><p>'+blocks.length+' activities · Picture and sound practice have three rounds each. Other activities are examples.</p><div style="margin-bottom:20px;text-align:left">'+blocks.map((b,i)=>'<div style="padding:8px;border-bottom:1px solid #deeae6">'+(i+1)+'. '+Planner.examples[b.exerciseId][0]+'</div>').join('')+'</div>'+button('begin','Start practice','big')+button('stop','Stop','stop')+'</section>',{begin:async()=>{
+  render('<section><small>Today’s lesson</small><h1>Ready to practice?</h1><p>'+(scenes?'Try a command or tap Show me. No scoring.':blocks.length+' activities · Picture and sound practice have three rounds each. Other activities are examples.')+'</p><div style="margin-bottom:20px;text-align:left">'+blocks.map((b,i)=>'<div style="padding:8px;border-bottom:1px solid #deeae6">'+(i+1)+'. '+(b.exerciseId==='functional-scenes'?'Everyday scenes':Planner.examples[b.exerciseId][0])+'</div>').join('')+'</div>'+button('begin','Start practice','big')+button('stop','Stop','stop')+'</section>',{begin:async()=>{
    if(api&&!await api.valid(id,device))throw Error()
    if(version!==generation)return
    if(demo)currentDemo={id:r.enrollment_id,items:[]}
@@ -165,7 +291,7 @@ function confirmResident(r,rows){
 }
 function practice(blocks,i){
  const block=blocks[i]
- if(['minimal-pairs','photo-naming'].includes(block.exerciseId)){
+ if(['functional-scenes','minimal-pairs','photo-naming'].includes(block.exerciseId)){
   clearGame()
   view.onclick=null
   view.replaceChildren()

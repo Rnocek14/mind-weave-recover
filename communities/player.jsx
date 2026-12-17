@@ -5,14 +5,14 @@ import {createRoot} from 'react-dom/client'
 import {useMinimalPairsGame} from '../src/hooks/useMinimalPairsGame'
 import {getTrialsForLevel} from '../src/data/photoBank'
 
-function say(word,fail){
- const synth=window.speechSynthesis
- if(!synth||!window.SpeechSynthesisUtterance){fail();return}
- synth.cancel()
- const utterance=new SpeechSynthesisUtterance(word)
- utterance.lang='en-US'
- utterance.onerror=e=>{if(!['canceled','interrupted'].includes(e.error))fail()}
- try{synth.speak(utterance)}catch{fail()}
+import {FunctionalScenePlayer} from '../src/components/FunctionalScenePlayer'
+import {speak as say,stopGlobalTTS} from './speech-stop'
+function Scenes({finish,exit}){
+ return <section className="scene"><small>Practice only · Voice is optional. Your browser may process speech externally.</small>
+  <FunctionalScenePlayer/>
+  <button onClick={finish}>Finish practice</button>
+  <button className="stop" onClick={()=>exit(false)}>Stop</button>
+ </section>
 }
 function VoiceTry(){
  const [heard,setHeard]=useState('')
@@ -23,7 +23,7 @@ function VoiceTry(){
  return <div><small>Use fictional examples only. Your browser may send audio to its speech provider. NeuroSpark does not save these words.</small>
  <button className="light" onClick={()=>{
   if(listener.isListening)listener.stopListening()
-  else {window.speechSynthesis?.cancel();setHeard('');listener.startListening()}
+  else {stopGlobalTTS();setHeard('');listener.startListening()}
  }}>{listener.isListening?'Stop listening':'Listen once'}</button>
  <div aria-live="polite">{heard?'Heard “'+heard+'”':listener.error?'No reliable response. Continue without voice.':''}</div></div>
 }
@@ -34,7 +34,7 @@ function Round({round,word,options,done,answer,next,exit,photo}){
  const guard=useRef(false)
  const guide=getVoiceGuidance(photo?'photo-naming':'minimal-pairs')
  const speak=()=>say(photo?guide.voiceTask:word,()=>setFailed(true))
- useEffect(()=>{speak();return ()=>window.speechSynthesis?.cancel()},[])
+ useEffect(()=>{speak();return ()=>stopGlobalTTS()},[])
  async function choose(index){
   if(guard.current||done)return
   guard.current=true
@@ -94,7 +94,7 @@ function Naming({level,save,issue,finish,exit}){
 }
 export function mount(container,props){
  const root=createRoot(container)
- const Game=props.slug==='minimal-pairs'?Pairs:Naming
+ const Game=props.slug==='functional-scenes'?Scenes:props.slug==='minimal-pairs'?Pairs:Naming
  root.render(<Game {...props}/>)
- return ()=>root.unmount()
+ return ()=>{stopGlobalTTS();root.unmount()}
 }

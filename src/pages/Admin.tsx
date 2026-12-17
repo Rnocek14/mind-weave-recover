@@ -1,3 +1,4 @@
+import { communitiesPreview } from "@/communities/previewFlag";
 import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -104,6 +105,11 @@ const Admin = () => {
           </TabsList>
 
           <TabsContent value="hub">
+            {communitiesPreview && (
+              <Button className="mb-4" onClick={() => navigate("/admin/communities")}>
+                Communities preview
+              </Button>
+            )}
             <AdminNavHub />
           </TabsContent>
 
